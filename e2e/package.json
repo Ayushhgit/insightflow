@@ -1,0 +1,12 @@
+{
+  "name": "insightflow-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "serve:testsite": "node serve-testsite.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
+  }
+}

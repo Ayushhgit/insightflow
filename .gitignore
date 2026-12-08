@@ -1,0 +1,25 @@
+# Secrets / local config
+.env
+.env.local
+*.local
+e2e/.state.json
+testsite/site-config.js
+
+# Dependencies & builds
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+sdk/dist/
+frontend/dist/
+deploy/cloudflare-dashboard/dist/
+.cloudflare/
+*.tsbuildinfo
+
+# Runtime data & logs
+backend/data/
+*.log
+e2e/test-results/
+e2e/playwright-report/

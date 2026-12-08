@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><title>Checkout</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><script src="/site-config.js"></script><script src="/loader.js"></script></head><body><header><p class="brand">Northwind Gear</p><nav><a href="/" data-testid="nav-home">Home</a><a href="/product.html" data-testid="nav-product">Product</a><a href="/pricing.html" data-testid="nav-pricing">Pricing</a><a href="/blog.html" data-testid="nav-blog">Blog</a><a href="/app.html" data-testid="nav-app">App</a><a href="/signup.html" data-testid="nav-signup">Sign up</a></nav></header>
+<main><h1>Checkout (simulation)</h1><p class="notice">Test site — no real payment is processed.</p>
+<form id="checkout-form"><label>Card number<input id="cc" name="cardnumber" autocomplete="cc-number" inputmode="numeric"></label>
+<label>Expiry<input id="exp" name="exp" autocomplete="cc-exp"></label><label>CVC<input id="cvc" name="cvc" autocomplete="cc-csc"></label>
+<button class="btn" id="pay" type="submit">Pay ₹499</button></form><div id="done" hidden><h2>Order confirmed 🎉</h2></div>
+<script>
+document.getElementById("checkout-form").addEventListener("submit", function (e) {
+  e.preventDefault();
+  if (window.InsightFlow) InsightFlow.track("purchase_completed", { amount: 499, currency: "INR" });
+  this.hidden = true; document.getElementById("done").hidden = false;
+});
+</script></main><footer>Northwind Gear — InsightFlow test site (fictional store)</footer></body></html>

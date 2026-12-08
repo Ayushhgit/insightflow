@@ -1,0 +1,269 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Player, isPlayable, type ReplayEvent } from "@insightflow/replay";
+import { ImageOff } from "lucide-react";
+import type { ClickHeatmap, MovementHeatmap, ScrollHeatmap, SnapshotResponse } from "@/api/types";
+import { fmtPct, pctValue } from "@/lib/format";
+import { isNum } from "@/lib/utils";
+import { HEAT_GRADIENT_CSS, heatColor, renderDensity, type DensityPoint } from "./density";
+
+export type HeatmapMode = "clicks" | "scroll" | "movement";
+
+const MAX_CANVAS_SIDE = 16000;
+const MAX_CANVAS_PIXELS = 36_000_000;
+
+/**
+ * Renders the page snapshot (paused replay Player) at doc_w × doc_h, scaled to
+ * the container width, with a canvas overlay for clicks / movement density or
+ * scroll-depth bands.
+ */
+export function HeatmapView({
+  mode,
+  snapshot,
+  clicks,
+  scroll,
+  movement,
+}: {
+  mode: HeatmapMode;
+  snapshot: SnapshotResponse | null;
+  clicks?: ClickHeatmap;
+  scroll?: ScrollHeatmap;
+  movement?: MovementHeatmap;
+}) {
+  const outerRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [containerW, setContainerW] = useState(0);
+  const [layoutTick, setLayoutTick] = useState(0);
+  const [snapshotError, setSnapshotError] = useState<string | null>(null);
+
+  // ---- Document dimensions ----
+  const { docW, docH } = useMemo(() => {
+    if (snapshot && snapshot.doc_w > 0 && snapshot.doc_h > 0) return { docW: snapshot.doc_w, docH: snapshot.doc_h };
+    const firstClick = clicks?.points?.[0];
+    const firstMove = movement?.points?.[0];
+    const w = firstClick?.doc_w || firstMove?.doc_w || 1280;
+    let h = 0;
+    if (mode === "scroll" && scroll?.avg_doc_height) h = scroll.avg_doc_height;
+    for (const p of clicks?.points ?? []) {
+      h = Math.max(h, p.doc_h || 0, p.y * (w / (p.doc_w || w)) + 120);
+    }
+    for (const p of movement?.points ?? []) h = Math.max(h, p.y * (w / (p.doc_w || w)) + 120);
+    if (scroll?.avg_doc_height) h = Math.max(h, scroll.avg_doc_height);
+    return { docW: w, docH: Math.max(h, 900) };
+  }, [snapshot, clicks, movement, scroll, mode]);
+
+  useLayoutEffect(() => {
+    const el = outerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? 0;
+      setContainerW(Math.floor(w));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const scale = containerW > 0 ? containerW / docW : 0;
+  const cssH = Math.round(docH * scale);
+
+  const mounted = containerW > 0;
+
+  // ---- Snapshot via a paused replay Player ----
+  useEffect(() => {
+    const root = rootRef.current;
+    setSnapshotError(null);
+    iframeRef.current = null;
+    if (!root || !snapshot || !snapshot.events?.length) return;
+    const events = [...snapshot.events].sort((a, b) => a.timestamp - b.timestamp) as unknown as ReplayEvent[];
+    if (!isPlayable(events)) {
+      setSnapshotError("Snapshot has no page capture in a supported format.");
+      return;
+    }
+    let r: Player;
+    const timers: number[] = [];
+    try {
+      r = new Player(events, { root, cursor: false, skipInactive: false });
+    } catch (e) {
+      setSnapshotError(e instanceof Error ? e.message : "Could not render snapshot");
+      return;
+    }
+    let alive = true;
+    // Render the whole page height (not just the recorded viewport) so element positions match document coords.
+    const fit = () => {
+      if (!alive) return;
+      r.setViewport(snapshot.doc_w, snapshot.doc_h);
+      iframeRef.current = r.iframe;
+      setLayoutTick((t) => t + 1);
+    };
+    void r.ready.then(() => {
+      if (!alive) return;
+      r.seek(r.duration);
+      fit();
+      // Stylesheets, images and fonts inside the snapshot may reflow; re-measure a few times.
+      for (const ms of [150, 600, 1500, 3000]) timers.push(window.setTimeout(fit, ms));
+    });
+
+    return () => {
+      alive = false;
+      timers.forEach((t) => clearTimeout(t));
+      r.destroy();
+      root.innerHTML = "";
+      iframeRef.current = null;
+    };
+  }, [snapshot, mounted]);
+
+  // ---- Compute placement in document px ----
+  const placed = useMemo<DensityPoint[]>(() => {
+    void layoutTick; // re-run after snapshot layout changes
+    if (mode === "clicks") {
+      const doc = iframeRef.current?.contentDocument ?? null;
+      const win = iframeRef.current?.contentWindow ?? null;
+      const cache = new Map<string, DOMRect | null>();
+      return (clicks?.points ?? []).map((p) => {
+        let rect: DOMRect | null = null;
+        if (doc && p.selector && isNum(p.ex) && isNum(p.ey)) {
+          if (cache.has(p.selector)) rect = cache.get(p.selector) ?? null;
+          else {
+            try {
+              const el = doc.querySelector(p.selector);
+              const r = el?.getBoundingClientRect();
+              rect = r && r.width > 0 && r.height > 0 ? r : null;
+            } catch {
+              rect = null; // invalid selector
+            }
+            cache.set(p.selector, rect);
+          }
+        }
+        if (rect && isNum(p.ex) && isNum(p.ey)) {
+          return {
+            x: rect.left + p.ex * rect.width + (win?.scrollX ?? 0),
+            y: rect.top + p.ey * rect.height + (win?.scrollY ?? 0),
+            weight: p.count || 1,
+          };
+        }
+        const k = docW / (p.doc_w || docW);
+        return { x: p.x * k, y: p.y * k, weight: p.count || 1 };
+      });
+    }
+    if (mode === "movement") {
+      return (movement?.points ?? []).map((p) => {
+        const k = docW / (p.doc_w || docW);
+        return { x: p.x * k, y: p.y * k, weight: p.count || 1 };
+      });
+    }
+    return [];
+  }, [mode, clicks, movement, docW, layoutTick]);
+
+  // ---- Draw density ----
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || scale <= 0) return;
+    const cssW = containerW;
+    let ratio = Math.min(window.devicePixelRatio || 1, 2);
+    ratio = Math.min(ratio, MAX_CANVAS_SIDE / Math.max(cssH, 1), Math.sqrt(MAX_CANVAS_PIXELS / Math.max(cssW * cssH, 1)));
+    canvas.width = Math.max(1, Math.round(cssW * ratio));
+    canvas.height = Math.max(1, Math.round(cssH * ratio));
+    if (mode === "scroll") {
+      canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+    const k = scale * ratio;
+    const pts = placed.map((p) => ({ x: p.x * k, y: p.y * k, weight: p.weight }));
+    const radius = Math.max(10 * ratio, (mode === "movement" ? 30 : 22) * k);
+    renderDensity(canvas, pts, { radius });
+  }, [placed, scale, containerW, cssH, mode]);
+
+  // ---- Scroll bands ----
+  const bands = useMemo(() => {
+    if (mode !== "scroll" || !scroll) return [];
+    const buckets = [...(scroll.buckets ?? [])].sort((a, b) => a.depth_pct - b.depth_pct);
+    return buckets
+      .filter((b) => b.depth_pct < 100)
+      .map((b) => ({
+        depth: b.depth_pct,
+        reached: b.reached_pct,
+        top: (b.depth_pct / 100) * cssH,
+        height: (5 / 100) * cssH,
+      }));
+  }, [mode, scroll, cssH]);
+  const foldY = mode === "scroll" && scroll?.avg_fold_px ? scroll.avg_fold_px * scale : null;
+
+  const noSnapshot = !snapshot || !!snapshotError;
+
+  return (
+    <div className="space-y-2">
+      {noSnapshot && (
+        <div className="flex items-start gap-2 rounded-md border border-dashed bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          <ImageOff className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            {snapshotError ? `Snapshot couldn't be rendered (${snapshotError}). ` : "No page snapshot has been recorded for this page/device yet. "}
+            Showing positions on a neutral canvas {docW}px wide; enable session replay so a snapshot can be captured.
+          </span>
+        </div>
+      )}
+      <div ref={outerRef} className="w-full">
+        {containerW > 0 && (
+          <div
+            className="relative overflow-hidden rounded-md border bg-card"
+            style={{
+              width: containerW,
+              height: cssH,
+              backgroundImage: noSnapshot
+                ? "linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px)"
+                : undefined,
+              backgroundSize: noSnapshot ? `${100 * scale}px ${100 * scale}px` : undefined,
+            }}
+          >
+            <div
+              ref={rootRef}
+              className="if-replay if-static pointer-events-none absolute left-0 top-0 origin-top-left"
+              style={{ transform: `scale(${scale})`, width: docW, height: docH, display: snapshot ? "block" : "none" }}
+            />
+            {!noSnapshot && <div className="pointer-events-none absolute inset-0 bg-black/25" />}
+            <canvas
+              ref={canvasRef}
+              className="pointer-events-none absolute left-0 top-0"
+              style={{ width: containerW, height: cssH }}
+              aria-label={`${mode} heatmap overlay`}
+              role="img"
+            />
+            {mode === "scroll" &&
+              bands.map((b) => {
+                const t = pctValue(b.reached) / 100;
+                const showLabel = b.height >= 16 || b.depth % 10 === 0;
+                return (
+                  <div
+                    key={b.depth}
+                    className="pointer-events-none absolute inset-x-0 border-t border-white/30"
+                    style={{ top: b.top, height: b.height, background: heatColor(t, 0.42) }}
+                  >
+                    {showLabel && (
+                      <span className="absolute left-2 top-0.5 rounded bg-black/70 px-1.5 py-px font-mono text-[10px] text-white">
+                        {b.depth}% depth · {fmtPct(b.reached, 0)} reached
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            {foldY !== null && foldY < cssH && (
+              <div className="pointer-events-none absolute inset-x-0 border-t-2 border-dashed border-white" style={{ top: foldY }}>
+                <span className="absolute right-2 -translate-y-full rounded bg-black/80 px-1.5 py-px text-[10px] font-medium text-white">
+                  Average fold
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+        <span>{mode === "scroll" ? "Fewer visitors" : "Low"}</span>
+        <span className="h-2 w-32 rounded-full" style={{ background: HEAT_GRADIENT_CSS }} />
+        <span>{mode === "scroll" ? "More visitors" : "High"}</span>
+        <span className="ml-auto font-mono">
+          {docW}×{Math.round(docH)} · {Math.round(scale * 100)}%
+        </span>
+      </div>
+    </div>
+  );
+}

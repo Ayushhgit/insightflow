@@ -1,0 +1,9 @@
+{
+  "name": "insightflow-dashboard",
+  "private": true,
+  "type": "module",
+  "description": "Static deployment of the InsightFlow dashboard to Cloudflare Workers (assets only).",
+  "devDependencies": {
+    "cf": "^1.0.0-rc.9"
+  }
+}

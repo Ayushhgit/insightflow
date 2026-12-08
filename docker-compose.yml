@@ -1,0 +1,99 @@
+# InsightFlow local stack.
+#   Infra only (for local dev):  docker compose up -d postgres clickhouse redis
+#   Full stack:                  docker compose --profile app up -d --build
+# Host ports are shifted where common local services already bind the defaults.
+name: insightflow
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: insightflow
+      POSTGRES_PASSWORD: insightflow
+      POSTGRES_DB: insightflow
+    ports: ["5433:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U insightflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    environment:
+      CLICKHOUSE_USER: insightflow
+      CLICKHOUSE_PASSWORD: insightflow
+      CLICKHOUSE_DB: insightflow
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports: ["8123:8123"]
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    volumes: [chdata:/var/lib/clickhouse]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8123/ping || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["6380:6379"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    profiles: [app]
+    build: { context: ., dockerfile: backend/Dockerfile }
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql+psycopg://insightflow:insightflow@postgres:5432/insightflow
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: "8123"
+      REDIS_URL: redis://redis:6379/0
+      EMBEDDED_WORKER: "false"
+      BLOB_LOCAL_DIR: /data/blobs
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers"]
+    ports: ["8000:8000"]
+    volumes: [blobs:/data/blobs]
+    depends_on:
+      postgres: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  worker:
+    profiles: [app]
+    build: { context: ., dockerfile: backend/Dockerfile }
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql+psycopg://insightflow:insightflow@postgres:5432/insightflow
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: "8123"
+      REDIS_URL: redis://redis:6379/0
+      BLOB_LOCAL_DIR: /data/blobs
+    command: ["python", "-m", "app.workers.ingest_worker"]
+    volumes: [blobs:/data/blobs]
+    depends_on: [api]
+
+  web:
+    profiles: [app]
+    build: { context: ., dockerfile: frontend/Dockerfile }
+    ports: ["8080:80"]
+    depends_on: [api]
+
+  testsite:
+    profiles: [app, test]
+    image: nginx:1.27-alpine
+    ports: ["8090:80"]
+    volumes: ["./testsite:/usr/share/nginx/html:ro"]
+
+volumes:
+  pgdata:
+  chdata:
+  redisdata:
+  blobs:

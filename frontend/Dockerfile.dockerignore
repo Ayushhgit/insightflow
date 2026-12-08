@@ -1,0 +1,9 @@
+# BuildKit uses this file for frontend/Dockerfile (build context = repo root).
+**/node_modules
+**/.venv
+**/__pycache__
+frontend/dist
+**/.env
+**/.env.*
+!frontend/.env.example
+.git

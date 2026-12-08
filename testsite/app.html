@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><title>Trip planner (SPA)</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><script src="/site-config.js"></script><script src="/loader.js"></script></head><body><header><p class="brand">Northwind Gear</p><nav><a href="/" data-testid="nav-home">Home</a><a href="/product.html" data-testid="nav-product">Product</a><a href="/pricing.html" data-testid="nav-pricing">Pricing</a><a href="/blog.html" data-testid="nav-blog">Blog</a><a href="/app.html" data-testid="nav-app">App</a><a href="/signup.html" data-testid="nav-signup">Sign up</a></nav></header>
+<main><h1>Trip planner</h1><div class="tabs"><button class="btn secondary" data-route="/app/routes">Routes</button><button class="btn secondary" data-route="/app/gear">Gear list</button><button class="btn secondary" data-route="/app/weather">Weather</button></div>
+<div id="view" class="card" style="margin-top:20px">Pick a tab.</div>
+<script>
+function render(){var p=location.pathname;document.getElementById("view").textContent=p==="/app.html"?"Pick a tab.":"View: "+p.split("/").pop();}
+document.querySelectorAll("[data-route]").forEach(function(b){b.addEventListener("click",function(){history.pushState({},"",b.dataset.route);render();});});
+window.addEventListener("popstate",render);render();
+</script></main><footer>Northwind Gear — InsightFlow test site (fictional store)</footer></body></html>
