@@ -17,6 +17,11 @@ export function shortId(): string {
   return uuid().replace(/-/g, "").slice(0, 20);
 }
 
+/** Session ids start with the start time in base 36, so the server can file late events under the right day. */
+export function sessionIdAt(ms: number): string {
+  return `${Math.floor(ms).toString(36)}-${shortId().slice(0, 12)}`;
+}
+
 /** localStorage with in-memory fallback (Safari private mode, sandboxed iframes). */
 export class Store {
   private mem = new Map<string, string>();
@@ -88,6 +93,8 @@ interface SessionState {
 export class Identity {
   visitorId: string;
   userId: string | null;
+  /** When this browser first saw the visitor (epoch ms); used for retention cohorts. */
+  firstSeen: number;
   private session: SessionState | null = null;
   isNewVisitor = false;
   sessionIsNew = false;
@@ -102,6 +109,9 @@ export class Identity {
     this.store.set("vid", vid);
     writeCookie("if_vid", vid, 365);
     this.userId = this.store.get("uid");
+    const fs = Number(this.store.get("fs"));
+    this.firstSeen = Number.isFinite(fs) && fs > 0 && fs <= Date.now() ? fs : Date.now();
+    this.store.set("fs", String(this.firstSeen));
   }
 
   /** Returns the current session id, rotating it when expired. Call on every tracked activity. */
@@ -113,7 +123,7 @@ export class Identity {
       this.sessionIsNew = false;
     } else {
       const index = (s?.index ?? 0) + 1;
-      this.session = { id: uuid(), start: now, last: now, index };
+      this.session = { id: sessionIdAt(now), start: now, last: now, index };
       this.sessionIsNew = true;
     }
     this.store.set("sess", JSON.stringify(this.session));
@@ -146,6 +156,8 @@ export class Identity {
     this.visitorId = uuid();
     this.store.set("vid", this.visitorId);
     writeCookie("if_vid", this.visitorId, 365);
+    this.firstSeen = Date.now();
+    this.store.set("fs", String(this.firstSeen));
     this.session = null;
     this.isNewVisitor = true;
   }

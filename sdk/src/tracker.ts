@@ -13,7 +13,7 @@ import {
   selectorFor,
 } from "./dom";
 import { Identity, Store, hashUnit, shortId, uuid } from "./identity";
-import { Transport } from "./transport";
+import { Transport, fetchConfig, type UploadResult } from "./transport";
 import type { InsightFlowOptions, Props, RemoteConfig, ResolvedConfig, TrackedEvent } from "./types";
 
 const IDLE_MS = 30_000; // no input for 30s → not engaged
@@ -26,7 +26,8 @@ const QUICKBACK_MS = 10_000;
 const MOVE_SAMPLE_MS = 100;
 const MOVE_FLUSH_MS = 5000;
 const MAX_ERRORS_PER_MESSAGE = 5;
-const CONFIG_TIMEOUT_MS = 2000;
+/** Project settings arrive with every upload; a cached copy younger than this is used at page load. */
+const CONFIG_TTL_MS = 24 * 60 * 60_000;
 
 interface PageState {
   id: string;
@@ -37,26 +38,6 @@ interface PageState {
   reportedMs: number;
   maxScroll: number;
   left: boolean;
-}
-
-interface RecorderAPI {
-  start(opts: {
-    apiHost: string;
-    apiKey: string;
-    getSession: () => { sessionId: string; visitorId: string };
-    maskAllInputs: boolean;
-    maskAllText: boolean;
-    maskSelectors: string[];
-    blockSelectors: string[];
-    debug: boolean;
-  }): void;
-  stop(): void;
-}
-
-declare global {
-  interface Window {
-    __insightflowRecorder?: RecorderAPI;
-  }
 }
 
 function resolve(opts: InsightFlowOptions, remote: RemoteConfig): ResolvedConfig {
@@ -125,43 +106,44 @@ export class Tracker {
     this.cfg = resolve(options, {});
     const stored = this.store.get("consent");
     this.consent = stored === null ? null : stored === "1";
-    this.fetchRemoteConfig().then((remote) => {
-      this.cfg = resolve(options, remote);
+    // Settings come back with every upload and are cached; only a first visit (or a stale cache) asks for them
+    // separately, before anything about the visitor is sent.
+    const cached = this.store.json<{ t: number; c: RemoteConfig }>("cfg");
+    if (cached?.c && Date.now() - cached.t < CONFIG_TTL_MS) {
+      this.cfg = resolve(options, cached.c);
+      this.maybeStart();
+      return;
+    }
+    void fetchConfig(this.cfg.apiHost, options.projectId).then((r) => {
+      if (r?.status === 404) {
+        this.disabled = true;
+        return this.log("unknown project key");
+      }
+      if (r?.config) this.saveConfig(r.config);
+      this.cfg = resolve(options, r?.config ?? {});
       this.maybeStart();
     });
   }
 
-  private async fetchRemoteConfig(): Promise<RemoteConfig> {
-    const cacheKey = `if_cfg_${this.opts.projectId}`;
-    try {
-      const cached = sessionStorage.getItem(cacheKey);
-      if (cached) {
-        const { t, c } = JSON.parse(cached);
-        if (Date.now() - t < 5 * 60_000) return c;
-      }
-    } catch {
-      /* storage blocked */
-    }
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), CONFIG_TIMEOUT_MS);
-      const res = await fetch(`${this.cfg.apiHost}/ingest/config/${encodeURIComponent(this.opts.projectId)}`, { signal: ctrl.signal, credentials: "omit" });
-      clearTimeout(timer);
-      if (!res.ok) {
-        if (res.status === 404) this.log("unknown project key");
-        return {};
-      }
-      const c = (await res.json()) as RemoteConfig;
-      try {
-        sessionStorage.setItem(cacheKey, JSON.stringify({ t: Date.now(), c }));
-      } catch {
-        /* ignore */
-      }
-      return c;
-    } catch {
-      return {};
-    }
+  private saveConfig(c: RemoteConfig): void {
+    this.store.set("cfg", JSON.stringify({ t: Date.now(), c }));
   }
+
+  /** Every upload response carries the current project settings. */
+  private onUpload = (r: UploadResult): void => {
+    if (r.status === 404) {
+      this.log("unknown project key");
+      return this.shutdown();
+    }
+    if (!r.config || !this.started) return;
+    this.saveConfig(r.config);
+    const replayBefore = this.cfg.captureSessions;
+    this.cfg = resolve(this.opts, r.config);
+    if (this.identity && hashUnit(this.identity.visitorId) >= this.cfg.sampleRate) return this.shutdown();
+    if (this.cfg.requireConsent && this.consent !== true) return this.shutdown();
+    if (replayBefore && !this.cfg.captureSessions) window.__insightflowRecorder?.stop();
+    else if (!replayBefore && this.cfg.captureSessions) this.maybeStartReplay();
+  };
 
   private maybeStart(): void {
     if (this.started || this.disabled) return;
@@ -174,7 +156,15 @@ export class Tracker {
       this.disabled = true;
       return this.log("visitor not sampled");
     }
-    this.transport = new Transport(this.cfg.apiHost, this.cfg.projectId, this.store, this.cfg.debug);
+    const tz = (() => {
+      try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone;
+      } catch {
+        return "";
+      }
+    })();
+    const identity = this.identity;
+    this.transport = new Transport(this.cfg.apiHost, this.cfg.projectId, this.store, this.cfg.debug, () => ({ firstSeen: identity.firstSeen, tz }), this.onUpload);
     this.transport.start();
     this.started = true;
     this.identity.touch();
@@ -185,6 +175,7 @@ export class Tracker {
     const queued = this.pending;
     this.pending = [];
     queued.forEach((fn) => fn());
+    void this.transport.flush(); // send the landing pageview right away
   }
 
   // ------------------------------------------------------------------ public API
@@ -273,15 +264,10 @@ export class Tracker {
       pageview_id: this.cur?.id,
       user_id: this.identity.userId ?? undefined,
       url: redactUrl(location.href),
-      title: document.title?.slice(0, 300),
-      screen_w: screen.width,
-      screen_h: screen.height,
       viewport_w: window.innerWidth,
       viewport_h: window.innerHeight,
       doc_w: ds.w,
       doc_h: ds.h,
-      lang: navigator.language,
-      tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       is_new_visitor: this.identity.firstSession,
       props: props && Object.keys(props).length ? props : undefined,
       ...extra,
@@ -545,6 +531,18 @@ export class Tracker {
       const ev = e as ErrorEvent;
       this.reportError(ev.message || "Script error", ev.filename, ev.lineno, ev.colno, ev.error?.stack);
     });
+    // The tracker loads async (and on a first visit waits for project settings), so images that already failed
+    // to load are found here rather than through the error event.
+    const seen = new Set<string>();
+    for (const img of Array.from(document.images)) {
+      const url = img.currentSrc || img.src;
+      if (!url || !img.complete || img.naturalWidth > 0 || seen.has(url)) continue;
+      // An SVG without intrinsic size also has naturalWidth 0; trust the HTTP status where the browser reports it.
+      const timing = performance.getEntriesByName?.(url)[0] as (PerformanceEntry & { responseStatus?: number }) | undefined;
+      if (timing?.responseStatus && timing.responseStatus < 400) continue;
+      seen.add(url);
+      this.emit("$resource_error", { url: redactUrl(url).slice(0, 1000), resource_type: "img" });
+    }
     this.on(window, "unhandledrejection", (e: PromiseRejectionEvent) => {
       const r = e.reason;
       const msg = r instanceof Error ? `${r.name}: ${r.message}` : `Unhandled rejection: ${String(r).slice(0, 300)}`;
@@ -594,9 +592,11 @@ export class Tracker {
     if (hashUnit(this.identity.sessionId + ":replay") >= this.cfg.replaySampleRate) return;
     const start = () => {
       window.__insightflowRecorder?.start({
-        apiHost: this.cfg.apiHost,
-        apiKey: this.cfg.projectId,
         getSession: () => ({ sessionId: this.identity!.sessionId, visitorId: this.identity!.visitorId }),
+        send: (sessionId, frame, urgent) => {
+          this.transport?.addFrame(sessionId, frame);
+          if (urgent) this.transport?.flushOnUnload();
+        },
         maskAllInputs: this.cfg.maskAllInputs,
         maskAllText: this.cfg.maskAllText,
         maskSelectors: this.cfg.maskSelectors,
@@ -617,6 +617,8 @@ export class Tracker {
     this.cleanup.forEach((fn) => fn());
     this.cleanup = [];
     window.__insightflowRecorder?.stop();
+    this.transport?.stop();
+    this.transport = null;
     this.started = false;
     this.disabled = true;
   }

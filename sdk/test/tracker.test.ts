@@ -1,17 +1,36 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { decodeFrames, encodeFrame, encodeFrameSync } from "../src/replay/frames";
 import { Tracker } from "../src/tracker";
+import { Transport } from "../src/transport";
+import { Store } from "../src/identity";
 
-type Sent = { url: string; body: any };
+interface Upload {
+  url: string;
+  head: any;
+  tail: Uint8Array;
+}
 
-function setup(remote: Record<string, unknown> = { replay_enabled: false }) {
-  const sent: Sent[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    if (url.includes("/ingest/config/")) return new Response(JSON.stringify(remote), { status: 200 });
-    sent.push({ url, body: JSON.parse(String(init?.body)) });
-    return new Response(JSON.stringify({ accepted: 1 }), { status: 200 });
-  }));
-  const events = () => sent.flatMap((s) => s.body.events);
-  return { sent, events };
+async function parseBody(body: BodyInit | null | undefined): Promise<{ head: any; tail: Uint8Array }> {
+  // jsdom's Blob is not the platform Blob, so read it through its own API.
+  const bytes = body instanceof Uint8Array ? body : new Uint8Array(await (body as Blob).arrayBuffer());
+  const nl = bytes.indexOf(10);
+  return { head: JSON.parse(new TextDecoder().decode(bytes.subarray(0, nl))), tail: bytes.subarray(nl + 1) };
+}
+
+function setup(remote: Record<string, unknown> = { replay_enabled: false }, status = 200) {
+  const uploads: Upload[] = [];
+  const hellos: Upload[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const { head, tail } = await parseBody(init?.body);
+      (head.v ? uploads : hellos).push({ url, head, tail });
+      if (status !== 200) return new Response(JSON.stringify({ detail: "Unknown project key" }), { status });
+      return new Response(JSON.stringify({ ok: 1, accepted: head.e.length, config: remote }), { status: 200 });
+    }),
+  );
+  const events = () => uploads.flatMap((u) => u.head.e);
+  return { uploads, hellos, events };
 }
 
 async function started(t: Tracker) {
@@ -26,21 +45,54 @@ describe("Tracker", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("sends a pageview and custom events with identity fields", async () => {
-    const { events } = setup();
+  it("sends a pageview and custom events in the compact upload format", async () => {
+    const { uploads, hellos, events } = setup();
     const t = new Tracker();
     t.init({ projectId: "if_test", apiHost: "https://api.test" });
     await started(t);
     t.track("purchase_completed", { amount: 499 });
     t.identify("user-42");
     await t.flush();
+    expect(hellos).toHaveLength(1); // first visit: settings fetched before anything about the visitor is sent
+    expect(hellos[0].url).toBe("https://api.test/i");
+    expect(uploads[0].url).toBe("https://api.test/i");
+    expect(uploads[0].head).toMatchObject({ k: "if_test", v: t.getVisitorId() });
+    expect(typeof uploads[0].head.fs).toBe("number");
     const evs = events();
-    expect(evs.map((e) => e.event)).toEqual(expect.arrayContaining(["$pageview", "purchase_completed", "$identify"]));
-    const p = evs.find((e) => e.event === "purchase_completed");
-    expect(p.props).toEqual({ amount: 499 });
-    expect(p.visitor_id).toBe(t.getVisitorId());
-    expect(p.session_id).toBe(t.getSessionId());
-    expect(evs.find((e) => e.event === "$identify").user_id).toBe("user-42");
+    expect(evs.map((e) => e.n)).toEqual(expect.arrayContaining(["$pageview", "purchase_completed", "$identify"]));
+    const p = evs.find((e) => e.n === "purchase_completed");
+    expect(p.pr).toEqual({ amount: 499 });
+    expect(p.s).toBe(t.getSessionId());
+    expect(p.url).toBe("http://localhost:3000/");
+    expect(evs.find((e) => e.n === "$identify").i).toBe("user-42");
+    expect(evs.find((e) => e.n === "$pageview").nv).toBe(1);
+    // Session ids start with the session start time in base 36.
+    const start = parseInt(t.getSessionId()!.split("-")[0], 36);
+    expect(Math.abs(start - Date.now())).toBeLessThan(60_000);
+  });
+
+  it("uses cached settings on the next page load", async () => {
+    setup({ replay_enabled: false, sample_rate: 1 });
+    const a = new Tracker();
+    a.init({ projectId: "if_test", apiHost: "https://api.test" });
+    await started(a);
+    await a.flush();
+    const { hellos, uploads } = setup({ replay_enabled: false });
+    const b = new Tracker();
+    b.init({ projectId: "if_test", apiHost: "https://api.test" });
+    await started(b);
+    await vi.waitFor(() => expect(uploads.length).toBeGreaterThan(0));
+    expect(hellos).toHaveLength(0);
+  });
+
+  it("stops for an unknown project key", async () => {
+    const { uploads } = setup({}, 404);
+    const t = new Tracker();
+    t.init({ projectId: "if_missing", apiHost: "https://api.test" });
+    await new Promise((r) => setTimeout(r, 50));
+    t.track("x");
+    expect(t.getSessionId()).toBeNull();
+    expect(uploads).toHaveLength(0);
   });
 
   it("detects a rage click once per burst", async () => {
@@ -56,27 +108,32 @@ describe("Tracker", () => {
     }
     vi.advanceTimersByTime(1500);
     vi.useRealTimers();
-    await t.flush();
+    await vi.waitFor(async () => {
+      await t.flush();
+      expect(events().filter((e) => e.n === "$rageclick")).toHaveLength(1);
+    });
     const evs = events();
-    expect(evs.filter((e) => e.event === "$click")).toHaveLength(4);
-    const rage = evs.filter((e) => e.event === "$rageclick");
-    expect(rage).toHaveLength(1);
-    expect(rage[0].props.clicks).toBe(4);
-    expect(rage[0].props.text).toBe("Buy now");
+    expect(evs.filter((e) => e.n === "$click")).toHaveLength(4);
+    const rage = evs.filter((e) => e.n === "$rageclick");
+    expect(rage[0].pr.clicks).toBe(4);
+    expect(rage[0].pr.text).toBe("Buy now");
   });
 
-  it("requireConsent sends nothing until consent is granted", async () => {
-    const { sent } = setup();
+  it("requireConsent sends nothing about the visitor until consent is granted", async () => {
+    const { uploads, events } = setup();
     const t = new Tracker();
     t.init({ projectId: "if_test", apiHost: "https://api.test", requireConsent: true });
     await new Promise((r) => setTimeout(r, 50));
     t.track("before_consent");
     expect(t.getSessionId()).toBeNull();
     expect(localStorage.getItem("if_vid")).toBeNull();
+    expect(uploads).toHaveLength(0);
     t.setConsent(true);
     await started(t);
-    await t.flush();
-    expect(sent.flatMap((s) => s.body.events).map((e: any) => e.event)).toContain("before_consent");
+    await vi.waitFor(async () => {
+      await t.flush();
+      expect(events().map((e: any) => e.n)).toContain("before_consent");
+    });
   });
 
   it("drops events matched by excludeEvents and beforeSend", async () => {
@@ -86,9 +143,59 @@ describe("Tracker", () => {
     await started(t);
     t.track("secret");
     t.track("ok");
-    await t.flush();
-    const names = events().map((e) => e.event);
-    expect(names).toContain("ok");
-    expect(names).not.toContain("secret");
+    await vi.waitFor(async () => {
+      await t.flush();
+      expect(events().map((e) => e.n)).toContain("ok");
+    });
+    expect(events().map((e) => e.n)).not.toContain("secret");
+  });
+});
+
+describe("Transport", () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("uploads replay frames of one session after the event line", async () => {
+    const { uploads } = setup();
+    const results: number[] = [];
+    const tr = new Transport("https://api.test", "if_test", new Store("if_"), false, () => ({ firstSeen: 1, tz: "UTC" }), (r) => results.push(r.status));
+    const f0 = await encodeFrame(0, [{ type: 4, timestamp: 1, data: {} }]);
+    const f1 = encodeFrameSync(1, [{ type: 3, timestamp: 2, data: {} }]);
+    tr.enqueue({ uuid: "u-12345678", event: "$pageview", timestamp: 1, visitor_id: "v-12345678", session_id: "s1", url: "https://x.test/" });
+    tr.addFrame("s1", f0);
+    tr.addFrame("s1", f1);
+    tr.addFrame("s2", f0);
+    await tr.flush();
+    expect(results).toEqual([200]);
+    expect(uploads[0].head.rs).toBe("s1");
+    expect(uploads[0].head.e).toHaveLength(1);
+    const frames = await decodeFrames(uploads[0].tail);
+    expect(frames.map((f) => f.index)).toEqual([0, 1]);
+    expect(frames[1].events[0].type).toBe(3);
+    // The other session's frame goes in the next upload, still under the same visitor.
+    await tr.flush();
+    expect(uploads[1].head).toMatchObject({ rs: "s2", v: "v-12345678", e: [] });
+  });
+
+  it("keeps events for retry when the network fails", async () => {
+    let fail = true;
+    const sent: any[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (fail) throw new TypeError("network down");
+        sent.push((await parseBody(init?.body)).head);
+        return new Response("{}", { status: 200 });
+      }),
+    );
+    const tr = new Transport("https://api.test", "if_test", new Store("if_"), false, () => ({ firstSeen: null, tz: "" }), () => undefined);
+    tr.enqueue({ uuid: "u-12345678", event: "a", timestamp: 1, visitor_id: "v-12345678", session_id: "s1", url: "https://x.test/" });
+    await tr.flush();
+    expect(tr.pending).toBe(1);
+    fail = false;
+    (tr as unknown as { backoffUntil: number }).backoffUntil = 0;
+    await tr.flush();
+    expect(tr.pending).toBe(0);
+    expect(sent[0].e[0].n).toBe("a");
   });
 });

@@ -1,64 +1,83 @@
 # Deployment
 
-## Docker Compose (single host)
+InsightFlow is one Cloudflare project in `app/`: a Worker that serves the dashboard and tracker files as static
+assets and handles `/i` (ingest) and `/api/*`, two Durable Object classes, and one D1 database. Everything fits the
+Workers Free plan; see [architecture.md](architecture.md) for the limits and the capacity they allow.
+
+The project uses the `cf` CLI (`cloudflare.config.ts`), not Wrangler.
+
+## First deploy
 
 ```bash
-cp .env.example .env
-# set JWT_SECRET (required: the API refuses to start in production with the dev secret)
-# set PUBLIC_API_URL to the public URL of the API (used in install snippets)
-docker compose --profile app up -d --build
+(cd sdk && npm install)                 # the app build also builds the tracker
+cd app
+npm install
+npx cf auth login                       # once per machine
+
+# Two random secrets, 32+ characters each. Keep this file out of git (and safe: losing PEPPER locks every
+# account out, because stored password hashes depend on it).
+node -e "const c=require('crypto');console.log(JSON.stringify({JWT_SECRET:c.randomBytes(32).toString('base64url'),PEPPER:c.randomBytes(32).toString('base64url')}))" > ../prod-secrets.json
+
+npx cf deploy --secrets-file ../prod-secrets.json
 ```
 
-| Service | Port | Notes |
-|---|---|---|
-| `web` | 8080 | dashboard (nginx). Build-time `VITE_API_URL` (build arg) points it to the API |
-| `api` | 8000 | runs `alembic upgrade head` then uvicorn; ClickHouse migrations run at start-up; serves `/tracker.js` |
-| `worker` | — | Redis Stream consumer → ClickHouse; retention + deletion jobs. Scale with `--scale worker=N` |
-| `postgres` | 5433 | |
-| `clickhouse` | 8123 | |
-| `redis` | 6380 | AOF enabled (stream durability) |
-| `testsite` | 8090 | optional demo site |
+`cf deploy` builds the tracker (`sdk/`) and the dashboard, creates the D1 database on the first run, reconciles the
+Durable Object classes and prints the Worker URL (`https://insightflow.<your-subdomain>.workers.dev`).
 
-Put a TLS-terminating reverse proxy (Caddy, nginx, Cloudflare, ALB) in front of `api` and `web`. The API
-trusts `CF-IPCountry` / `X-Vercel-IP-Country` / `CloudFront-Viewer-Country` for geo only when
-`TRUST_PROXY_COUNTRY_HEADER=true`; disable it if the API is directly exposed.
-
-## Production checklist
-
-- `APP_ENV=production`, strong `JWT_SECRET`.
-- Replay storage on S3-compatible object storage: `S3_BUCKET`, `S3_ENDPOINT_URL` (for R2/MinIO), credentials.
-- Managed PostgreSQL with backups; ClickHouse with persistent volumes (or ClickHouse Cloud: set `CLICKHOUSE_*`).
-- Redis with persistence (AOF). The API falls back to direct inserts when Redis is down; dedupe and quotas fail open.
-- `ANTHROPIC_API_KEY` to enable the LLM assistant (otherwise rules mode).
-- Run more than one worker for throughput / availability; the consumer group shares work and reclaims stuck messages.
-- CORS: the API allows any origin without credentials (bearer tokens only), which is required for ingestion from
-  customer sites.
-
-## Scaling notes
-
-- Ingestion is stateless; scale API replicas horizontally behind a load balancer.
-- ClickHouse: partitioned monthly; ordering keys match the dominant filters (`project_id`, date, event / path).
-  Move to a replicated/sharded cluster (`ReplicatedReplacingMergeTree`, shard by `project_id`) when one node is not enough.
-- Replay blobs dominate storage; set per-project retention in project settings.
-
-## Free option: dashboard on Cloudflare + backend through a Cloudflare Tunnel
-
-Cloudflare's free plan can host the dashboard (static assets on a Worker) but cannot run the Python API,
-PostgreSQL, ClickHouse and Redis (Cloudflare Containers need the Workers Paid plan). The free setup keeps the
-backend on your machine and exposes it with a Cloudflare quick tunnel:
+Then create the tables in the new database:
 
 ```bash
-# 1. Backend running locally on :8000 (see README), then open a tunnel (no Cloudflare account needed):
-cloudflared tunnel --no-autoupdate --url http://localhost:8000
-#    → prints https://<random>.trycloudflare.com
-
-# 2. Restart the API with PUBLIC_API_URL=https://<random>.trycloudflare.com (install snippets use it)
-
-# 3. Build + deploy the dashboard (needs `cf auth login` once):
-deploy/cloudflare-dashboard/redeploy.sh https://<random>.trycloudflare.com
-#    → https://insightflow-dashboard.<your-subdomain>.workers.dev
+npx cf d1 list                                  # note the id of the "insightflow" database
+npx cf d1 migrations apply <database-id>
 ```
 
-Limits: the backend is only reachable while your machine, Docker and the tunnel are running, and a quick-tunnel URL
-changes every time `cloudflared` restarts (re-run steps 2–3). For a stable URL, create a named tunnel on a domain
-you own in Cloudflare (`cloudflared tunnel login` / `create` / `route dns`), which is also free.
+Check it: `curl https://insightflow.<your-subdomain>.workers.dev/api/health` → `{"status":"ok"}`.
+
+## Optional: AI analyst
+
+Without a key, the AI page answers with the rules engine. To use Claude:
+
+```bash
+npx cf workers secrets update ANTHROPIC_API_KEY --worker insightflow --text "<key>"
+```
+
+Each project can make up to 300 model calls a day (`AI_CALLS_PER_DAY` in `app/worker/routes/ai.ts`).
+
+## Updates
+
+```bash
+cd app && npx cf deploy                         # secrets stay as they are
+npx cf d1 migrations apply <database-id>        # only when app/migrations/ has a new file
+```
+
+Durable Objects restart on deploy. Open sessions are restored from their last snapshot (at most a minute old); see
+"Known limits" in the architecture doc.
+
+## Custom domain
+
+Add the domain to Cloudflare, then add a route or custom domain for the `insightflow` Worker in the dashboard
+(Workers → insightflow → Settings → Domains & Routes). Install snippets use the origin the dashboard is opened on, so
+nothing else changes.
+
+## Local development
+
+```bash
+(cd sdk && npm install && npm run build)        # puts tracker.js and recorder.js into app/public
+cd app
+cp .dev.vars.example .dev.vars                  # local secrets for cf dev
+npx cf dev -- --port 5190 --strictPort          # dashboard + Worker + DOs + D1, all local
+npm run db:migrate:local -- http://localhost:5190   # first run only: create the local tables
+```
+
+Local data lives in `app/.cloudflare/state/`. Delete that folder to start from an empty database.
+
+Tests:
+
+```bash
+cd sdk && npm test                              # tracker, identity, replay recorder/player
+cd app && npm test                              # dashboard engine (Node) + Worker and Durable Objects (workerd)
+cd e2e && npx playwright test                   # real Chromium visitors → local stack → dashboard
+cd e2e && APP_URL=https://insightflow.<your-subdomain>.workers.dev npx playwright test   # same, against a deploy
+```
+
+The end-to-end suite registers a fresh account and project on whichever deployment it targets.

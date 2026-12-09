@@ -1,9 +1,0 @@
-**/node_modules
-**/.venv
-**/__pycache__
-**/.pytest_cache
-backend/data
-e2e/test-results
-e2e/playwright-report
-.env
-.api*.log

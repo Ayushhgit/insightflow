@@ -7,19 +7,19 @@ testsite/site-config.js
 
 # Dependencies & builds
 node_modules/
-.venv/
-__pycache__/
-*.pyc
-.pytest_cache/
 dist/
 sdk/dist/
-frontend/dist/
-deploy/cloudflare-dashboard/dist/
 .cloudflare/
 *.tsbuildinfo
 
-# Runtime data & logs
-backend/data/
+# Logs & test output
 *.log
 e2e/test-results/
 e2e/playwright-report/
+
+# Cloudflare local secrets
+.dev.vars
+
+# Built from sdk/ (npm run build:sdk)
+app/public/tracker.js
+app/public/recorder.js

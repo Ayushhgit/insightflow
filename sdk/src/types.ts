@@ -103,3 +103,26 @@ export interface ResolvedConfig {
 }
 
 export const MAX_SESSION_MS = 24 * 60 * 60 * 1000;
+
+/** Options the tracker passes to the lazily loaded replay recorder (recorder.js). */
+export interface RecorderStartOptions {
+  getSession: () => { sessionId: string; visitorId: string };
+  /** Hands an encoded replay frame to the tracker's transport. `urgent`: send now (page hidden or unloading). */
+  send: (sessionId: string, frame: Uint8Array, urgent: boolean) => void;
+  maskAllInputs: boolean;
+  maskAllText: boolean;
+  maskSelectors: string[];
+  blockSelectors: string[];
+  debug: boolean;
+}
+
+export interface RecorderAPI {
+  start(opts: RecorderStartOptions): void;
+  stop(): void;
+}
+
+declare global {
+  interface Window {
+    __insightflowRecorder?: RecorderAPI;
+  }
+}

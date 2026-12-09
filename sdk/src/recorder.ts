@@ -1,26 +1,19 @@
 /**
  * Session replay recorder, loaded lazily as /recorder.js only when replay is enabled and sampled.
  * Uses InsightFlow's own recorder (./replay): DOM snapshot + incremental mutations, input, scroll, pointer.
- * Events are chunked (every 5s / 500 events), gzip-compressed and uploaded to /ingest/replay with a
- * session-wide chunk index so multi-page sessions reassemble in order.
+ *
+ * Events are cut into chunks (every 5 s or 500 events), encoded as frames (replay/frames.ts) and handed to the
+ * tracker, which uploads them together with its analytics events in one request. Each chunk gets a session-wide
+ * index so multi-page sessions reassemble in order.
  */
+import { canCompress, encodeFrame, encodeFrameSync } from "./replay/frames";
 import { record, type Recorder } from "./replay/record";
-import { gzipString } from "./transport";
+import type { RecorderStartOptions } from "./types";
 
-interface StartOpts {
-  apiHost: string;
-  apiKey: string;
-  getSession: () => { sessionId: string; visitorId: string };
-  maskAllInputs: boolean;
-  maskAllText: boolean;
-  maskSelectors: string[];
-  blockSelectors: string[];
-  debug: boolean;
-}
+type StartOpts = RecorderStartOptions;
 
 const FLUSH_MS = 5000;
 const MAX_EVENTS = 500;
-const MAX_UNLOAD_BYTES = 60 * 1024;
 const MAX_SESSION_CHUNKS = 2000;
 const CHECKOUT_MS = 10 * 60 * 1000;
 
@@ -42,42 +35,29 @@ function nextChunkIndex(sessionId: string): number {
   return n;
 }
 
-async function flush(unloading = false): Promise<void> {
+/** Sends the buffered events as one frame of `sessionId`. */
+function flush(sessionId: string, mode: "normal" | "hidden" | "unload"): void {
   if (!opts || !buffer.length) return;
-  const { sessionId, visitorId } = opts.getSession();
   const events = buffer;
   buffer = [];
-  const chunk = nextChunkIndex(sessionId);
-  if (chunk > MAX_SESSION_CHUNKS) return;
-  const body = JSON.stringify({ api_key: opts.apiKey, session_id: sessionId, visitor_id: visitorId, chunk_index: chunk, url: location.href.split("?")[0], events });
-  const url = `${opts.apiHost}/ingest/replay`;
-  if (unloading) {
-    if (body.length <= MAX_UNLOAD_BYTES) {
-      try {
-        if (navigator.sendBeacon(url, new Blob([body], { type: "text/plain" }))) return;
-      } catch {
-        /* fall through */
-      }
-      void fetch(url, { method: "POST", body, keepalive: true, headers: { "Content-Type": "text/plain" }, credentials: "omit" }).catch(() => undefined);
-    }
-    return; // too large to send during unload; the next chunk carries a fresh snapshot anyway
+  const index = nextChunkIndex(sessionId);
+  if (index > MAX_SESSION_CHUNKS) return;
+  const o = opts;
+  if (mode === "unload") {
+    // No time for async compression while the page goes away.
+    o.send(sessionId, encodeFrameSync(index, events), true);
+    return;
   }
-  try {
-    const gz = await gzipString(body);
-    await fetch(url, {
-      method: "POST",
-      body: gz ?? body,
-      headers: { "Content-Type": "text/plain" },
-      credentials: "omit",
-      keepalive: (gz?.size ?? body.length) < MAX_UNLOAD_BYTES,
+  encodeFrame(index, events)
+    .then((frame) => o.send(sessionId, frame, mode === "hidden"))
+    .catch((err) => {
+      if (o.debug) console.warn("[InsightFlow] replay frame encoding failed", err);
     });
-  } catch (err) {
-    if (opts.debug) console.warn("[InsightFlow] replay upload failed", err);
-  }
 }
 
 function start(o: StartOpts): void {
   if (stopFn) return;
+  if (!canCompress() && o.debug) console.info("[InsightFlow] CompressionStream unavailable; replay frames sent uncompressed");
   opts = o;
   currentSession = o.getSession().sessionId;
   const blockSelector = ["[data-if-block]", ".if-block", ...o.blockSelectors].join(",");
@@ -85,15 +65,15 @@ function start(o: StartOpts): void {
   let rec: Recorder | null = null;
   rec = record({
     emit(event) {
-      // Session rotated (30 min idle): start the new session with its own full snapshot.
+      // Session rotated (30 min idle): close the old session's chunk, start the new one with a full snapshot.
       const sid = opts!.getSession().sessionId;
       if (sid !== currentSession) {
+        flush(currentSession, "normal");
         currentSession = sid;
-        void flush();
         setTimeout(() => rec?.snapshot(), 0);
       }
       buffer.push(event);
-      if (buffer.length >= MAX_EVENTS) void flush();
+      if (buffer.length >= MAX_EVENTS) flush(currentSession, "normal");
     },
     blockSelector,
     maskTextSelector,
@@ -102,30 +82,29 @@ function start(o: StartOpts): void {
   });
   // Periodic full snapshot keeps long sessions seekable without replaying everything from the start.
   const checkout = setInterval(() => rec?.snapshot(), CHECKOUT_MS);
+  timer = setInterval(() => flush(currentSession, "normal"), FLUSH_MS);
+  const onHide = () => {
+    if (document.visibilityState === "hidden") flush(currentSession, "hidden");
+  };
+  const onPageHide = () => flush(currentSession, "unload");
+  document.addEventListener("visibilitychange", onHide);
+  window.addEventListener("pagehide", onPageHide);
   stopFn = () => {
     clearInterval(checkout);
+    document.removeEventListener("visibilitychange", onHide);
+    window.removeEventListener("pagehide", onPageHide);
     rec?.stop();
     rec = null;
   };
-  timer = setInterval(() => void flush(), FLUSH_MS);
-  const onHide = () => {
-    if (document.visibilityState === "hidden") void flush(true);
-  };
-  document.addEventListener("visibilitychange", onHide);
-  window.addEventListener("pagehide", () => void flush(true));
 }
 
 function stop(): void {
   stopFn?.();
   stopFn = undefined;
   if (timer) clearInterval(timer);
+  timer = null;
   buffer = [];
+  opts = null;
 }
 
 window.__insightflowRecorder = { start, stop };
-
-declare global {
-  interface Window {
-    __insightflowRecorder?: { start: typeof start; stop: typeof stop };
-  }
-}

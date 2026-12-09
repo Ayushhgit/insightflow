@@ -1,21 +1,25 @@
-# InsightFlow API Reference (v1)
+# InsightFlow API reference
 
-Base URL (dev): `http://localhost:8000`. Interactive OpenAPI docs: `GET /docs`, schema at `/openapi.json`.
+Everything is served by one Worker. With a deployment at `https://insightflow.<your-subdomain>.workers.dev`
+(or `http://localhost:5190` under `cf dev`):
 
-All management/analytics endpoints require `Authorization: Bearer <access_token>`.
-Ingestion endpoints authenticate with the project's **public key** (safe to embed in pages).
-Errors use `{"detail": "<message>"}` (or FastAPI validation error list) with proper HTTP status.
-
-## Conventions
-
-| Param | Meaning |
+| Path | What |
 |---|---|
-| `project_id` | UUID of project. Caller must be a member of the owning organization. |
-| `date_from`, `date_to` | `YYYY-MM-DD`, inclusive, interpreted in UTC. Default: last 7 days incl. today. |
-| `filters` | URL-encoded JSON array of `{"key": K, "op": "eq"|"neq"|"contains", "value": V}`. Keys: `device_type, browser, os, country, channel, path, referrer_domain, utm_source, utm_medium, utm_campaign`. |
-| `compare` | `true` → response includes previous-period values (same length immediately before). |
+| `/i` | Tracker uploads (project public key, no login) |
+| `/tracker.js`, `/recorder.js` | The tracker and the lazily loaded replay recorder (static files) |
+| `/api/*` | Accounts, organizations, projects, saved objects, raw analytics data, AI proxy |
+| everything else | The dashboard (static files, single-page app) |
 
-Roles: `owner > admin > member > viewer`. Viewers read; members create reports; admins manage projects/members; owners manage billing/delete org.
+`/api/*` routes, except `/api/health` and the register/login/refresh routes, need `Authorization: Bearer <token>`,
+where the token is an access token from login or a personal API key (`ifk_...`). Errors are
+`{"detail": "<message>"}` with a matching HTTP status.
+
+There are no report endpoints. The Worker hands out raw session data (`/api/data/*`) and the dashboard's engine
+(`app/src/engine/`) computes every report from it in the browser. The report shapes are documented
+[below](#reports-computed-in-the-browser) because the dashboard, the end-to-end tests and the AI tools all use them.
+
+Roles: `owner > admin > member > viewer`. Viewers read; members create reports; admins manage projects and members;
+owners manage the organization.
 
 Channels (derived at ingest): `direct, organic_search, social, referral, paid, email`.
 Device types: `desktop, tablet, mobile`.
@@ -24,39 +28,57 @@ Device types: `desktop, tablet, mobile`.
 
 ## Auth
 
-`POST /auth/register` `{email, password (>=8), name}` → `201 TokenPair`
-`POST /auth/login` `{email, password}` → `TokenPair`
-`POST /auth/refresh` `{refresh_token}` → `TokenPair` (rotates; old refresh token revoked)
-`POST /auth/logout` `{refresh_token}` → `204`
-`GET /auth/me` → `{user: User, organizations: [{id, name, role}]}`
-`PATCH /auth/me` `{name?, password?, current_password?}` → `User`
+`POST /api/auth/register` `{email, password, name}` → `201 TokenPair`
+`POST /api/auth/login` `{email, password}` → `TokenPair`
+`POST /api/auth/refresh` `{refresh_token}` → `TokenPair` (rotates; reusing an old refresh token revokes all of them)
+`POST /api/auth/logout` `{refresh_token}` → `204`
+`GET /api/auth/me` → `{user: User, organizations: [{id, name, role}]}`
+`PATCH /api/auth/me` `{name?, password?, current_password?}` → `User` (a password change signs out other devices)
 
-`TokenPair = {access_token, refresh_token, token_type: "bearer", expires_in, user: User}`
+`password` and `current_password` are never the password itself. The client sends
+`stretchPassword(email, password)` from `app/shared/kdf.ts`: PBKDF2-SHA256, 600,000 rounds, salted with
+`"insightflow:v1:" + lowercase email`, encoded as `pbkdf2-sha256:<base64 of 32 bytes>`. Anything else is refused
+with 422. Minimum password length (8) is checked in the dashboard before stretching.
+
+`TokenPair = {access_token, refresh_token, token_type: "bearer", expires_in, user: User}` (access tokens last 15 minutes)
 `User = {id, email, name, created_at}`
 
-Registering creates a personal organization ("<name>'s Org") where the user is owner.
+Registering turns pending invitations for that email into memberships. Without any, it creates a personal
+organization ("<name>'s Org") where the user is owner.
+
+### Personal API keys
+
+`GET /api/auth/api-keys` → `[{id, label, prefix, created_at, last_used_at}]`
+`POST /api/auth/api-keys` `{label}` → `201 {id, label, prefix, key, created_at}` — `key` is shown only once
+`DELETE /api/auth/api-keys/{id}` → `204`
+
+A key acts as the user who created it, with the same organization roles.
 
 ## Organizations
 
-`GET /organizations` → `[{id, name, role, created_at}]`
-`POST /organizations` `{name}` → `Organization`
-`GET /organizations/{id}` → `{id, name, role, created_at, members:[{user_id, email, name, role}], invitations:[{id,email,role,created_at}], subscription: Subscription}`
-`POST /organizations/{id}/members` `{email, role}` → existing user is added immediately (`{status:"added"}`); unknown email creates invitation accepted on registration (`{status:"invited"}`). admin+.
-`DELETE /organizations/{id}/invitations/{invitation_id}` → 204. Revokes a pending invitation. admin+.
-`PATCH /organizations/{id}/members/{user_id}` `{role}` → admin+ (cannot demote last owner).
-`DELETE /organizations/{id}/members/{user_id}` → admin+.
-`Subscription = {plan: "free"|"pro"|"business", status, monthly_event_quota, events_this_month, billing_provider: null|"stripe", current_period_end}`
+`GET /api/organizations` → `[{id, name, role, created_at}]`
+`POST /api/organizations` `{name}` → `Organization`
+`GET /api/organizations/{id}` → `{id, name, role, created_at, members:[{user_id, email, name, role}], invitations:[{id,email,role,created_at}], subscription: Subscription}`
+`PATCH /api/organizations/{id}` `{name}` → `{id, name}`. admin+.
+`POST /api/organizations/{id}/members` `{email, role}` → existing user is added immediately (`{status:"added"}`); an unknown email creates an invitation accepted on registration (`{status:"invited"}`). admin+.
+`DELETE /api/organizations/{id}/invitations/{invitation_id}` → `204`. admin+.
+`PATCH /api/organizations/{id}/members/{user_id}` `{role}` → admin+ (the last owner cannot be demoted).
+`DELETE /api/organizations/{id}/members/{user_id}` → admin+.
+
+`Subscription = {plan: "free"|"pro"|"business", status, monthly_event_quota, events_this_month, billing_provider: null, current_period_end}`.
+There is no billing integration; every organization is on the free plan with a quota of 1,000,000 events a month.
+Uploads past the quota are acknowledged with `quota: 1` and dropped.
 
 ## Projects
 
-`GET /projects?organization_id=` → `[Project]` (all projects visible to user when omitted)
-`POST /projects` `{organization_id, name, domain}` → `201 Project` (admin+)
-`GET /projects/{id}` → `Project`
-`PATCH /projects/{id}` `{name?, domain?, settings?: Partial<ProjectSettings>}` → `Project` (admin+)
-`DELETE /projects/{id}` → `204` (owner/admin; deletes analytics data too)
-`POST /projects/{id}/tracking-key` → `Project` with new `public_key` (old key stops working)
-`GET /projects/{id}/install-status` → `{installed: bool, events_received: int, last_event_at: str|null, last_url: str|null}`
-`POST /projects/{id}/data/delete` `{visitor_id?: str, user_id?: str}` → `{status:"scheduled"}` — deletes matching events/replays (all project data when both omitted). admin+.
+`GET /api/projects?organization_id=` → `[Project]` (all projects visible to the user when omitted)
+`POST /api/projects` `{organization_id, name, domain}` → `201 Project` (admin+)
+`GET /api/projects/{id}` → `Project`
+`PATCH /api/projects/{id}` `{name?, domain?, settings?: Partial<ProjectSettings>}` → `Project` (admin+)
+`DELETE /api/projects/{id}` → `204` (admin+; the project's Durable Objects erase all of its data)
+`POST /api/projects/{id}/tracking-key` → `Project` with a new `public_key` (the old key stops working)
+`GET /api/projects/{id}/install-status` → `{installed, events_received, last_event_at, last_url}`
+`POST /api/projects/{id}/data/delete` `{visitor_id?, user_id?}` (one is required) → `{status: "completed"|"scheduled", id, sessions_deleted}` — deletes the visitor's sessions, events, replays and heatmap snapshots. Large projects finish in the background. admin+.
 
 ```
 Project = {
@@ -76,39 +98,76 @@ ProjectSettings = {
 
 ## Project resources (saved objects)
 
-`GET|POST /projects/{id}/event-definitions` — `{name, display_name?, description?, is_conversion}`; `DELETE /projects/{id}/event-definitions/{def_id}`
-`GET|POST /projects/{id}/funnels` — `{name, steps:[FunnelStep], window_days}`; `GET|PUT|DELETE /projects/{id}/funnels/{funnel_id}`
-`GET|POST /projects/{id}/dashboards` — `{name, widgets:[Widget]}`; `GET|PUT|DELETE /projects/{id}/dashboards/{dashboard_id}`
+`GET|POST /api/projects/{id}/event-definitions` — `{name, display_name?, description?, is_conversion}`; `DELETE /api/projects/{id}/event-definitions/{def_id}`
+`GET|POST /api/projects/{id}/funnels` — `{name, steps:[FunnelStep], window_days}`; `GET|PUT|DELETE /api/projects/{id}/funnels/{funnel_id}`
+`GET|POST /api/projects/{id}/dashboards` — `{name, widgets:[Widget]}`; `GET|PUT|DELETE /api/projects/{id}/dashboards/{dashboard_id}`
 
-`FunnelStep = {event: str, path?: str, label?: str}` (`$pageview` + `path` matches a page; `path` supports `*` suffix wildcard)
+`FunnelStep = {event: str, path?: str, label?: str}` (`$pageview` + `path` matches a page; `path` supports a `*` suffix wildcard)
 `Widget = {id, type: "metric"|"timeseries"|"breakdown"|"funnel"|"retention"|"events", title, config: object}`
 - metric: `{metric: "visitors"|"sessions"|"pageviews"|"bounce_rate"|"avg_engagement_s"|"conversion_rate"}`
 - timeseries: `{metric: "visitors"|"sessions"|"pageviews"}`
 - breakdown: `{dimension: "channel"|"device_type"|"browser"|"os"|"country"|"path"}`
 - funnel: `{funnel_id}`; retention: `{interval}`; events: `{event?}`
 
-## Ingestion (public key)
+## Ingestion: `POST /i`
 
-`GET /tracker.js` — SDK core (IIFE). `GET /recorder.js` — lazily loaded replay recorder.
-`GET /ingest/config/{public_key}` → SDK remote config (subset of ProjectSettings) — cached by SDK per page.
-`POST /ingest/batch` `{api_key, sent_at, events:[TrackedEvent]}` → `{accepted, rejected}`
-`POST /ingest/events` `{api_key, event: TrackedEvent}` (single)
-`POST /ingest/sessions` `{api_key, events:[TrackedEvent]}` session lifecycle events (alias of batch)
-`POST /ingest/replay` `{api_key, session_id, visitor_id, chunk_index, events:[ReplayEvent], url?}` → `{stored}` (format: [replay-format.md](replay-format.md))
-
-Bodies may be `application/json` or `text/plain` (sendBeacon, avoids CORS preflight) and optionally gzip (`Content-Encoding: gzip`).
+The body is sent as `text/plain` so browsers send it (including with `navigator.sendBeacon`) without a CORS
+preflight. It has two parts:
 
 ```
-TrackedEvent = {
-  uuid, event, timestamp (ms epoch), visitor_id, session_id, pageview_id?, user_id?,
-  url, referrer?, title?, screen_w?, screen_h?, viewport_w?, viewport_h?, doc_w?, doc_h?,
-  lang?, tz?, is_new_visitor?, props?: object
-}
+{"k":"if_...","v":"<visitor id>","fs":<first seen ms>,"t":<send time ms>,"tz":"Asia/Kolkata","rs":"<session id>","e":[Event,...]}\n
+<replay frames for session rs: [u32 index][u32 length][payload] ..., big-endian, optional>
 ```
-Reserved events: `$pageview $pageleave $engagement $click $rageclick $deadclick $mousemove $scroll
+
+```
+Event = { n: name, u: uuid, t: time ms, s: session id, p?: pageview id, url, r?: referrer, i?: user id,
+          nv?: 1 if new visitor, vh?: viewport height, dw?, dh?: document size, pr?: props object }
+```
+
+A frame payload is a gzip-compressed JSON array of replay events (format: [replay-format.md](replay-format.md));
+if the high bit of the index is set, the payload is plain JSON. Limits: 1 MB body, 300 events, 300 frames, 16 KB of
+props per event. Session ids are `<start time in base 36>-<random>`.
+
+Response: `{ok: 1, accepted, config: TrackerConfig, quota?: 1}`, where `TrackerConfig` is `ProjectSettings` without
+`allowed_domains`, `conversion_events` and `retention_days`. Unknown key → `404`; malformed body → `400`; too large
+→ `413`. Bot user agents, opted-out visitors and pages on hosts outside `allowed_domains` get `accepted: 0`.
+
+Reserved event names: `$pageview $pageleave $engagement $click $rageclick $deadclick $mousemove $scroll
 $form_start $form_submit $form_abandon $exception $resource_error $web_vitals $performance $identify $quickback`.
 
-## Analytics (all GET, `project_id` + date params + `filters`)
+## Raw data (`/api/data/*`, GET, `project_id` required)
+
+`/api/data/index` → `{epoch, days: ["YYYY-MM-DD", ...], open: [...], today}` — days with data (UTC), and which of
+them can still change. `epoch` changes when stored data is rewritten (visitor deletion).
+
+`/api/data/days?days=D1,D2,...` (at most 14) → `{epoch, days: [DayFile]}`
+```
+DayFile = { day, final: bool, sessions: [SessionRecord], hx: HeatIndex }
+HeatIndex = { [path]: { [device]: [clicks, pageviews, has_snapshot 0|1] } }
+```
+`SessionRecord` is defined in `app/shared/model.ts`. Days that are not final include still-open sessions.
+
+`/api/data/heat?path=/pricing&days=...` → `{path, parts: [{path, d: {[device]: HeatDevice}}]}` — heatmap parts for one
+page (one per day, plus unsaved data), merged by the dashboard.
+
+`/api/data/session?id=...&day=YYYY-MM-DD` → `{live: bool, record: SessionRecord, log: [event]}`. `day` is the
+session's start day; open sessions are found without it.
+
+`/api/data/replay?id=...&day=YYYY-MM-DD` → `application/octet-stream`: the session's replay frames in the upload
+framing above. `404` when the session has no replay.
+
+## Reports (computed in the browser)
+
+The dashboard calls these through `analyticsApi`, `heatmapApi` and `aiApi` in `app/src/api/endpoints.ts`. They are
+methods of `Analysis` in `app/src/engine/analysis.ts` and take:
+
+| Param | Meaning |
+|---|---|
+| date range | `from`, `to` as `YYYY-MM-DD`, inclusive, UTC. Sessions belong to the range by their start time. |
+| `filters` | `[{"key": K, "op": "eq"|"neq"|"contains", "value": V}]`. Keys: `device_type, browser, os, country, channel, path, referrer_domain, utm_source, utm_medium, utm_campaign`. Filters select whole sessions. |
+| `compare` | include previous-period values (same length, immediately before). |
+
+### Analytics (`analyticsApi` in `app/src/api/endpoints.ts`, all take the date range and filters)
 
 `/analytics/overview` →
 ```
@@ -171,7 +230,7 @@ Session = {session_id, visitor_id, user_id, start, end, duration_s, engaged_s, p
   page_load:[{path, avg_load_ms, avg_dom_ready_ms, avg_ttfb_ms, samples}] }
 ```
 
-## Heatmaps (GET, `project_id`, date params, `path`, `device_type`=`desktop|tablet|mobile`)
+### Heatmaps (`heatmapApi`; date range, `path`, `device_type`=`desktop|tablet|mobile`)
 
 `/heatmaps/pages` → `[{path, clicks, pageviews, has_snapshot}]`
 `/heatmaps/clicks` → `{total_clicks, points:[{x, y, doc_w, doc_h, selector, ex, ey, count}], top_elements:[{selector, text, clicks, rage_clicks, dead_clicks, pct}]}`
@@ -180,18 +239,26 @@ Session = {session_id, visitor_id, user_id, start, end, duration_s, engaged_s, p
 `/heatmaps/movement` → `{total_points, points:[{x, y, doc_w, count}]}`
 `/heatmaps/snapshot` → `{session_id, timestamp, doc_w, doc_h, events:[ReplayEvent]} | 404` — the Meta + Snapshot for the page (plus DOM/style changes in the following 1.5 s) for rendering the page behind the overlay.
 
-## AI
+### AI (`aiApi`)
 
-`POST /ai/ask` `{project_id, question, date_from?, date_to?}` →
+`ask({project_id, question, date_from?, date_to?})` →
 ```
 { mode:"llm"|"rules", model:str|null, answer_markdown,
   facts:[{label, value}], hypotheses:[str],
   evidence:[{tool, args, summary}], charts:[{kind:"bar"|"line", title, x, y, data:[object]}],
   sessions:[{session_id, reason}] }
 ```
-`GET /ai/insights?project_id=&date_from&date_to` → `{generated_at, range, insights:[{id, kind, severity:"info"|"warning"|"critical", title, description, metric, current, previous, change_pct, link}]}`
+`insights(project_id, from, to)` → `{generated_at, range, insights:[{id, kind, severity:"info"|"warning"|"critical", title, description, metric, current, previous, change_pct, link}]}`
 Insight kinds: `traffic_change, conversion_drop, high_abandonment_page, frustration, device_gap, retention_change, error_spike, slow_page`.
+
+`ask` uses two Worker routes:
+
+`GET /api/ai/status` → `{llm: bool, model: str|null}` — whether the server has a model key.
+`POST /api/ai/messages` `{project_id, messages: [MessageParam]}` (1–40 messages, user/assistant turns in the Anthropic
+Messages format) → `{id, model, content, stop_reason, stop_details}`. The Worker adds the system prompt and tool list
+from `app/shared/ai.ts`; the browser runs requested tools with the engine and sends the results back as the next
+turn. `404` when no key is configured, `429` past 300 calls per project per day.
 
 ## Health
 
-`GET /health` → `{status, postgres, clickhouse, redis}`
+`GET /api/health` → `{status: "ok"}`

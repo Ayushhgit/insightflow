@@ -3,8 +3,11 @@
 Source of truth: `sdk/src/replay/types.ts`. Recorder: `sdk/src/replay/record.ts`. Player: `sdk/src/replay/player.ts`
 (the dashboard imports it via the `@insightflow/replay` alias).
 
-A recording is a list of events `{ "type": int, "timestamp": epoch_ms, "data": {...} }`, uploaded in gzip chunks to
-`POST /ingest/replay` and returned sorted by `GET /analytics/replay/{session_id}`.
+A recording is a list of events `{ "type": int, "timestamp": epoch_ms, "data": {...} }`. The recorder cuts it into
+numbered frames (`sdk/src/replay/frames.ts`), each a gzip-compressed JSON array of events, and the tracker appends
+them to its normal upload (`POST /i`, framing in [api-reference.md](api-reference.md#ingestion-post-i)). The server
+stores frames without opening them; `GET /api/data/replay` returns them in the same framing, and the dashboard
+decompresses them, drops duplicate frame numbers and sorts the events by time.
 
 | type | name | data |
 |---|---|---|

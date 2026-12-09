@@ -6,8 +6,12 @@ live "installation detected" check).
 ## Script tag
 
 ```html
-<script async src="https://YOUR_API_HOST/tracker.js" data-project-id="if_xxxxxxxxxxxxxxxxxxxxxxxx"></script>
+<script async src="https://YOUR_INSIGHTFLOW_HOST/tracker.js" data-project-id="if_xxxxxxxxxxxxxxxxxxxxxxxx"></script>
 ```
+
+`YOUR_INSIGHTFLOW_HOST` is the address of your InsightFlow deployment (the same origin as the dashboard, for example
+`insightflow.<your-subdomain>.workers.dev`). The tracker and the replay recorder are served from there as static
+files, and events go to `https://YOUR_INSIGHTFLOW_HOST/i`.
 
 Optional attributes: `data-api-host` (defaults to the script's origin), `data-replay="false"`,
 `data-require-consent="true"`, `data-respect-dnt="true"`, `data-debug="true"`.
@@ -30,7 +34,7 @@ npm install @insightflow/tracker
 ```ts
 import InsightFlow from "@insightflow/tracker";
 
-InsightFlow.init({ projectId: "if_xxx", apiHost: "https://YOUR_API_HOST" });
+InsightFlow.init({ projectId: "if_xxx", apiHost: "https://YOUR_INSIGHTFLOW_HOST" });
 InsightFlow.track("signup_completed", { plan: "pro" });
 InsightFlow.identify(user.id);
 InsightFlow.reset(); // on logout
@@ -61,6 +65,14 @@ InsightFlow.reset(); // on logout
 - Click labels never read input values; emails and long digit runs in element text are replaced.
 - Sensitive query parameters (`token`, `password`, `email`, `key`, `session`, …) are redacted from URLs.
 - Blocked elements (`data-if-block`) are replaced by a placeholder in replay and their clicks are not recorded.
+
+## What is sent, and when
+
+While a visitor is active the tracker sends one request every 15 seconds at most, plus one beacon when the page is
+hidden or closed. Each request carries the batched events and any pending replay data (compressed in the browser).
+Project settings come back in the response and are cached for a day, so settings changed in the dashboard reach
+visitors within a day, or immediately for visitors who are browsing. Events that cannot be sent (offline, rate
+limited) are kept in `localStorage` and retried.
 
 ## SPA support
 

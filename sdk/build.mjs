@@ -1,6 +1,6 @@
 import { build } from "esbuild";
 import { gzipSync } from "node:zlib";
-import { readFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync } from "node:fs";
 
 const common = { bundle: true, target: ["es2018"], sourcemap: true, legalComments: "none", logLevel: "warning" };
 
@@ -17,4 +17,10 @@ await Promise.all([
 for (const f of ["tracker.js", "recorder.js"]) {
   const buf = readFileSync(`dist/${f}`);
   console.log(`${f}: ${(buf.length / 1024).toFixed(1)} KB, ${(gzipSync(buf).length / 1024).toFixed(1)} KB gzip`);
+}
+
+// The dashboard Worker serves both scripts as static assets (free requests on Cloudflare).
+if (existsSync("../app/public")) {
+  for (const f of ["tracker.js", "recorder.js"]) copyFileSync(`dist/${f}`, `../app/public/${f}`);
+  console.log("copied tracker.js and recorder.js to app/public");
 }

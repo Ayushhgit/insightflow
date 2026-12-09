@@ -1,75 +1,181 @@
-# InsightFlow architecture
+# InsightFlow architecture (Cloudflare edition)
 
-```
- Website (any domain)                         InsightFlow
-┌──────────────────────┐   POST /ingest/batch   ┌───────────────────────────── API (FastAPI) ─────────────────────────────┐
-│ tracker.js  (11 KB gz)│──────────────────────▶│ auth by project public key → validate → bot filter → dedupe (Redis    │
-│  autocapture, vitals, │   text/plain JSON,    │ SETNX uuid) → monthly quota (Redis) → enrich (UA, channel, UTM, geo) │
-│  engagement, frustr.  │   fetch keepalive /   │ → XADD insightflow:ingest  (fallback: direct insert if Redis down)   │
-│ recorder.js (lazy,    │   sendBeacon          │                                                                       │
-│  own engine, 4.5 KB gz)│──POST /ingest/replay─▶│ gzip chunk → blob store (local FS or S3) + replay_chunks index row    │
-└──────────────────────┘                        └───────────────┬───────────────────────────────────────────────────────┘
-                                                                │ XREADGROUP / XAUTOCLAIM (consumer group)
-                                                      ┌─────────▼─────────┐
-                                                      │ ingest worker     │ batch insert (≤500 rows / 1 s)
-                                                      └─────────┬─────────┘
-                       ┌────────────────────────────────────────▼──────────────────────────────────────┐
-                       │ ClickHouse: events · heatmap_points · replay_chunks · session_summaries (MV)  │
-                       └────────────────────────────────────────▲──────────────────────────────────────┘
- Dashboard (React SPA) ──── Bearer JWT ───▶ /analytics/* /heatmaps/* /ai/* ──┘     PostgreSQL: users, orgs,
-                                            /auth/* /organizations/* /projects/* ──▶ memberships, projects, keys,
-                                                                                    funnels, dashboards, deletion requests
-```
+InsightFlow runs entirely on Cloudflare's free plan: one Worker, two Durable Object classes and one D1 database.
+There is no server to keep running, no queue and no analytics database cluster. This document explains how, and
+why it is built this way. The previous server-based design is kept in
+[architecture-v1-server.md](architecture-v1-server.md) for reference.
+
+## The constraint that shapes everything
+
+Free-plan limits (checked December 2026):
+
+| Resource | Free allowance | What it means for us |
+|---|---|---|
+| Worker requests | 100,000 / day | Every tracker upload and dashboard call is one request. The tracker batches hard. |
+| Worker CPU | 10 ms per request | No heavy work on the server. Parsing a small batch is fine; aggregating a month of data is not. |
+| Durable Object requests | 100,000 / day | About one DO call per upload. |
+| DO SQLite rows written | 100,000 / day | Never one row per event. State is written in batches. |
+| DO SQLite rows read | 5,000,000 / day | Reads are cheap but not free; the dashboard caches finished days. |
+| DO storage | 5 GB per account (1 GB per object on Free) | Data is sharded: one storage object per project per day. |
+| D1 | 5 M rows read, 100 k rows written / day, 500 MB per DB | Accounts, projects, settings only. Tiny. |
+| Static asset requests | free | `tracker.js`, `recorder.js` and the dashboard cost nothing. |
+
+R2, Queues (10 k operations/day) and KV writes (1 k/day) are not used. R2 has to be activated in the dashboard,
+possibly with a payment method, and the other two are too small for event traffic.
+
+The design follows from two rules:
+
+1. **The server only moves and stores bytes.** Every request does a small, bounded amount of work.
+2. **The browser does the analysis.** The dashboard downloads one compact file per day and computes every report
+   locally. A browser has no 10 ms limit, and finished days are cached in IndexedDB so they download once.
 
 ## Components
 
-| Component | Path | Responsibility |
+```
+ Visitor's browser                          Cloudflare (one Worker: insightflow)
+┌─────────────────────┐  POST /i            ┌──────────────────────────────────────────────────────────┐
+│ tracker.js (static) │ ─────────────────▶  │ Worker: validate key → enrich (UA, channel, country)     │
+│ recorder.js (static)│  events + replay    │   → ProjectDO(project).ingest()                          │
+└─────────────────────┘  in one body        │                                                          │
+                                            │ ProjectDO (one per project)                              │
+ Dashboard (React, same Worker's assets)    │   open sessions, heatmap accumulators, replay buffers    │
+┌─────────────────────┐  /api/*  (JWT)      │   flushes every ≤60 s to ──▶ StoreDO(project, day)       │
+│ engine: computes    │ ◀────────────────── │                                session records, logs,    │
+│ every report from   │  day files          │                                replay, heatmap parts      │
+│ session records     │                     │ D1: users, orgs, members, projects, keys, saved objects  │
+└─────────────────────┘                     └──────────────────────────────────────────────────────────┘
+```
+
+| Part | Path | Job |
 |---|---|---|
-| Tracking SDK | `sdk/` | `@insightflow/tracker`. Script-tag IIFE (`dist/tracker.js`) and npm ESM/CJS builds. Lazy replay recorder (`dist/recorder.js`). |
-| API | `backend/app/main.py`, `backend/app/api/routes/*` | REST API: auth, orgs, projects, ingestion, analytics, heatmaps, AI. Serves `tracker.js` / `recorder.js`. |
-| Ingest pipeline | `backend/app/services/ingest.py`, `backend/app/workers/ingest_worker.py` | Validation, enrichment, Redis Stream buffering, batched ClickHouse writes, retention + deletion jobs. |
-| Analytics services | `backend/app/services/analytics/*` | One module per domain (web, sessions, events, heatmaps, funnels, retention, journeys, performance). Parameterised ClickHouse SQL only. |
-| AI | `backend/app/services/ai/*` | Whitelisted tools over the analytics services, Claude tool loop, deterministic rules fallback, insight generation. |
-| Dashboard | `frontend/` | React + TS + Vite + Tailwind + shadcn-style UI, Recharts, TanStack Query, InsightFlow replay player (shared with the SDK), canvas heatmaps. |
-| Test website | `testsite/` | Fictional store wired with the real snippet. |
-| E2E | `e2e/` | Playwright: simulated visitors → backend assertions → dashboard UI checks. |
+| Worker | `app/worker/` | Router, auth, accounts API, ingest endpoint, data endpoints, AI proxy, daily cron. |
+| ProjectDO | `app/worker/do/project.ts` | Per-project hot state. Builds sessions from events, keeps heatmap accumulators, buffers replay, flushes to StoreDO. |
+| StoreDO | `app/worker/do/store.ts` | Per project-day archive: closed session records, session event logs, replay frames, heatmap parts. Deletes its own data after the retention period. |
+| D1 | `app/migrations/` | Users, organizations, memberships, invitations, projects, refresh tokens, event definitions, funnels, dashboards, subscriptions. |
+| Engine | `app/src/engine/` | Pure TypeScript. Turns day files into every report the dashboard shows. Also used by the end-to-end tests. |
+| Dashboard | `app/src/` | React app. `/analytics/*`, `/heatmaps/*` and `/ai/*` calls are answered by the engine in the browser. |
+| Tracker | `sdk/` | Script tag and npm package. Batches events and replay frames into one upload. |
 
-## Key design decisions
+## The session record
 
-- **Two stores.** PostgreSQL holds transactional/tenant data (small, relational, needs constraints). ClickHouse holds
-  every behavioural event (append-only, columnar, aggregates millions of rows per second).
-- **Redis Streams between API and ClickHouse.** The API acknowledges a batch after `XADD`, so ClickHouse slowness or
-  restarts don't lose events; the worker inserts in large batches (ClickHouse prefers few large inserts). Consumer
-  groups + `XAUTOCLAIM` recover messages from crashed workers. If Redis is unavailable the API inserts directly.
-- **Idempotency.** Every event carries a client UUID. Redis `SETNX` (24 h) drops retries; `ReplacingMergeTree`
-  de-duplicates anything that slips through at merge time.
-- **Sessions are computed at query time** from raw events (`session_cte`), with a materialised
-  `session_summaries` AggregatingMergeTree for the fast session list. Rules: 30 min inactivity, 24 h maximum.
-- **Engaged time** is measured client-side (tab visible AND input within 30 s) and sent as deltas on
-  `$engagement` heartbeats (15 s) and `$pageleave`, so summing never double-counts and background tabs never count.
-- **Tenant isolation.** Every analytics query is built through `QueryCtx`, which always injects
-  `project_id = {pid}`; the project is resolved from the authenticated user's membership (non-members get 404).
-  Ingestion resolves the project only from its public key.
-- **Replay engine.** Recorder and player are our own (`sdk/src/replay/`, format in [replay-format.md](replay-format.md)):
-  DOM snapshot with numeric node ids, MutationObserver batches, CSSOM rule changes, input, scroll, pointer and
-  clicks; privacy (masking, blocking, no scripts / handlers) is applied in the browser before upload. The player
-  rebuilds pages in a script-less sandboxed iframe; the dashboard imports it from the SDK source.
-- **Replay storage.** Replay events are chunked in the browser (5 s / 500 events), gzipped, stored as blobs
-  (`replay/{project}/{session}/{chunk}.json.gz`); ClickHouse only keeps the index. Chunk indices are per-session and
-  persisted in `localStorage`, so multi-page sessions reassemble in order.
-- **Heatmaps** store page-absolute coordinates *and* element-relative coordinates (`ex`, `ey` ∈ [0,1]) plus a CSS
-  selector. Rendering re-anchors clicks to the element in the captured DOM snapshot, so heatmaps stay correct across
-  viewport widths. Snapshots come from replay (first full snapshot for the path + device).
-- **AI never writes SQL.** The model can only call whitelisted functions with JSON-schema validated arguments; each
-  function runs the same project-scoped analytics code as the dashboard. Every number in an answer is traceable to a
-  tool result (returned as `evidence`). Without an API key a deterministic rules engine answers the same questions.
+Everything the dashboard shows, apart from heatmaps, is computed from one record per session. The ProjectDO builds it
+as events arrive and writes it once, when the session ends (30 minutes without events, or 24 hours in total).
 
-## Request flow: a click
+It holds ids (session, visitor, user), times, engaged time, whether the visitor is new, the visitor's first-seen time
+(for retention), country, device, browser, OS, channel, referrer and UTM tags, and lists of pageviews (path, time
+offset, engaged time, scroll depth, fold, page height, Web Vitals, load timings), custom events with properties,
+errors, failed resources, rage/dead click elements, and forms started/submitted.
 
-1. Visitor clicks → SDK `$click` (x/y, ex/ey, selector, label without input values) and, if applicable,
-   `$rageclick` (≥3 clicks, ≤1 s, ≤30 px; emitted once per burst) / `$deadclick` (no DOM mutation, navigation,
-   scroll or selection within 1 s).
-2. Batched every 5 s (or 50 events) → `POST /ingest/batch`; on `pagehide` → `sendBeacon` (≤60 KB chunks); failures are
-   retried with exponential backoff and persisted to `localStorage`.
-3. API → Redis Stream → worker → `events` + `heatmap_points`; `session_summaries_mv` updates the session row.
-4. Dashboard `/heatmaps/clicks` aggregates by selector + rounded position; `/analytics/sessions?has_rage=true` lists the session.
+Its exact shape is `SessionRecord` in `app/shared/model.ts`.
+
+Heatmap data is kept separately because it is large and only needed on the heatmap page: per page and device,
+aggregated click cells (element selector + position inside the element, plus page position), mouse-movement cells,
+scroll-depth reach counts, and a few sessions with replay to use as the page background.
+
+## Data flow
+
+**Ingest.** The tracker sends one `POST /i` every 15 seconds while a visitor is active, and one beacon when the page
+is hidden. The body is a JSON line (events) followed by optional replay frames that were gzip-compressed in the
+browser. The Worker parses only the JSON line, adds device, browser, OS, channel and country, and passes everything
+to the project's DO in one call. The response carries the project's tracker settings, which the tracker caches for a
+day; only a first visit sends one extra, empty request to fetch them before anything about the visitor is sent.
+
+Upload body, byte by byte:
+
+```
+{"k":"<project key>","v":"<visitor id>","fs":<first seen ms>,"t":<client clock ms>,"rs":"<session of the frames>","e":[...]}
+
+[u32 frame index][u32 length][payload] [u32 index][u32 length][payload] ...      (big-endian; may be empty)
+```
+
+Events use short keys (`n` name, `u` uuid, `t` time, `s` session, `p` pageview, `url`, `r` referrer, `pr` props...).
+A frame's payload is a gzip-compressed JSON array of replay events; when the high bit of the index is set it is plain
+JSON (used in the unload beacon, where there is no time to compress). The Worker never decompresses frames: it counts
+them, checks the framing and stores them as they are. The replay event format itself is in
+[replay-format.md](replay-format.md).
+
+Session ids start with the session's start time in base 36 (`mxgays9k-1cdbfece2a6d`). That lets the server file a
+late event (a beacon that arrives after the session was closed and saved) under the right day: the ProjectDO reads
+the closed session back from that day's StoreDO, applies the event and saves it again. Clocks more than two minutes
+off are corrected using the `t` field; timestamps more than 10 minutes ahead or 3 days old are replaced by the
+arrival time.
+
+**ProjectDO.** Single-threaded per project, so there are no races. It drops duplicate events, updates the open
+session, updates heatmap accumulators and appends replay frames to the session's buffer. An alarm runs at most once a
+minute while there is unsaved data:
+
+- sessions idle for 30 minutes are closed: the record and the full event log go to `StoreDO(project, day)`;
+- replay buffers over 256 KB, older than 5 minutes, or belonging to closed sessions go to the StoreDO;
+- heatmap accumulators are saved every 5 minutes;
+- open sessions that changed since the last alarm are saved, one row each, so a restart loses at most a minute;
+- after 30 seconds without any upload everything in memory is saved, so a quiet project holds nothing unsaved.
+
+**Reading.** The dashboard asks `GET /api/data/index` for the days that have data and which of them are final, then
+requests only the days it doesn't have cached with `GET /api/data/days`. The Worker streams each day straight from the
+StoreDOs; for unfinished days it asks the ProjectDO, which adds the still-open sessions.
+
+**Reports.** The engine filters session records by date range and the dashboard filters (device, country, channel,
+page, referrer, UTM), then computes the report. Unique visitor counts are exact (a set of visitor ids).
+
+## Write budget, worked example
+
+A site with 2,000 sessions a day, 3 pages per session, 2.5 minutes average:
+
+| Item | Requests / day | Rows written / day |
+|---|---|---|
+| Tracker uploads (~12 per session) | 24,000 Worker + 24,000 DO | 0 (memory) |
+| Open-session snapshots (a row per changed session per minute, deleted on close) | ≤1,440 alarms | ~9,400 |
+| Closed sessions (record + log) | in flushes | 4,000 |
+| Replay frames (~2 rows per replayed session) | in flushes | 4,000 |
+| Heatmap parts (every 5 min, ~10 pages) | in flushes | 2,900 |
+| Total | ~24,000 Worker, ~27,000 DO | ~20,000 |
+
+So the free plan covers roughly 6,000–7,000 sessions a day across all projects before Worker requests run out.
+Past the limit Cloudflare rejects requests until midnight UTC; the tracker keeps unsent events in `localStorage` and
+retries later.
+
+## Deleting a visitor's data
+
+`POST /api/projects/:id/data/delete` (visitor id or user id) is recorded in D1 and handed to the ProjectDO, which
+removes the visitor's open sessions at once and then works through the StoreDO days in the background (20 days per
+alarm run, to stay inside per-request limits). When it is done it marks the request completed in D1 and bumps the
+project's data *epoch*. Dashboards compare the epoch with the one their cached days were downloaded under and drop
+stale copies, so deleted data does not linger in a browser cache.
+
+## AI analyst
+
+The model is reached through `POST /api/ai/messages`, a thin proxy: it checks project membership, enforces a daily
+limit of 300 model calls per project, and adds the fixed system prompt and tool list from `app/shared/ai.ts` before
+calling the Anthropic API with the key held as a Worker secret. The browser runs the tool loop: when the model asks
+for a tool (overview, funnel, find sessions...), the engine computes it over the same session records the dashboard
+uses and sends back the result. The model never writes queries and never sees raw events, only the output of
+whitelisted, project-scoped report functions. Without an `ANTHROPIC_API_KEY` secret, or if the model call fails, a
+rules engine answers from the same tools and says so in the answer.
+
+## Security
+
+- **Tenant isolation.** Each project's data lives in its own Durable Objects; there is no shared events table that a
+  missing filter could leak from. Every `/api/data/*` request checks the user's membership in D1 before touching a DO.
+- **Passwords.** The browser stretches the password with PBKDF2-SHA256 (600,000 rounds, salted with the email) before
+  sending it. The server stores `HMAC-SHA256(PEPPER, salt ‖ key)`. Login stays inside the 10 ms CPU budget, an
+  attacker with a database copy still faces 600,000 rounds per guess, and without the pepper secret cannot test
+  guesses at all.
+- **Tokens.** HS256 access tokens (15 minutes) and rotating refresh tokens stored as SHA-256 hashes. Reusing a rotated
+  refresh token revokes all of the user's refresh tokens.
+- **Privacy.** Enforced in the tracker as before: inputs masked by default, passwords and payment fields always,
+  scripts and event handlers never recorded, sensitive URL parameters removed.
+
+## Known limits
+
+- After a deploy, DOs restart from their last snapshot: up to a minute of open-session state, and replay frames or
+  heatmap points that were only in memory, can be lost.
+- Long date ranges on busy sites download a lot: a 2,000-session day is roughly 1–2 MB of JSON (compressed in
+  transit, cached afterwards).
+- Heatmaps are filtered by device and date only, not by the other dashboard filters.
+- Dashboard filters apply to whole sessions. A page filter keeps sessions that viewed the page (or, with "is not",
+  sessions that never did); per-page reports then still show the other pages those sessions visited.
+- Retention by identified user dates a user's cohort from their first identified session inside the loaded data, which
+  starts at the beginning of the selected range. Visitor retention uses the first-seen time the tracker stores in the
+  visitor's browser, so it is not affected.
+- Event counts come from each session's timeline, which keeps the first 500 events of a session (custom events: the
+  first 200, with properties). Very long sessions are undercounted past that point.

@@ -1,0 +1,5 @@
+# Local secrets for `cf dev` (copy to .dev.vars). Any random strings of 32+ characters.
+JWT_SECRET=local-dev-jwt-secret-change-me-0123456789abcdef
+PEPPER=local-dev-pepper-change-me-0123456789abcdef
+# Optional: enables the AI analyst locally.
+# ANTHROPIC_API_KEY=

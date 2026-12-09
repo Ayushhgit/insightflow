@@ -1,54 +1,88 @@
-# Database schema
+# Data model
 
-## PostgreSQL (transactional, Alembic-managed)
+InsightFlow keeps data in three places, all on Cloudflare:
 
-Migrations: `backend/alembic/versions/` (`alembic upgrade head`). Models: `backend/app/models.py`.
+| Store | Holds | Size |
+|---|---|---|
+| D1 database `insightflow` | Accounts, organizations, projects, settings, saved objects | Tiny: a few rows per user and project |
+| `ProjectDO`, one per project | Sessions in progress, heatmap points not yet saved, replay buffers, counters | Mostly memory; small SQLite snapshot |
+| `StoreDO`, one per project per UTC day | Finished sessions, their event logs, replay frames, heatmap parts | All analytics data |
+
+There is no events table. The unit of analytics data is the **session record**, built by the ProjectDO as events
+arrive and written once when the session ends. See [architecture.md](architecture.md) for why.
+
+## D1 (`app/migrations/`)
+
+Applied with `npx cf d1 migrations apply <database-id>` (deployed) or `npm run db:migrate:local` (local `cf dev`).
 
 | Table | Purpose | Notes |
 |---|---|---|
-| `users` | Accounts | email unique, bcrypt `password_hash` |
+| `users` | Accounts | email unique; `password_hash` = HMAC-SHA256(PEPPER, salt ‖ client-stretched key); failed-login counter and lockout |
 | `organizations` | Tenants | |
 | `memberships` | user ↔ org with role | roles: `viewer < member < admin < owner`; unique (org, user) |
-| `invitations` | Pending invites by email | accepted automatically on registration |
-| `refresh_tokens` | Rotating refresh tokens | stores SHA-256 hash only; reuse of a rotated token revokes the family |
-| `subscriptions` | Plan + monthly event quota per org | provider ids kept for a future billing integration |
-| `projects` | A tracked website | `public_key` (ingestion, safe to expose), `settings` JSONB (privacy, replay, retention, conversion events) |
-| `api_keys` | Personal API keys (`ifk_…`) | hashed; for server-to-server access to the REST API |
-| `event_definitions` | Named/described custom events | `is_conversion` flag feeds conversion metrics |
+| `invitations` | Pending invites by email | turned into memberships on registration |
+| `refresh_tokens` | Rotating refresh tokens | SHA-256 hash only; reusing a rotated token revokes all of the user's tokens |
+| `subscriptions` | Plan and monthly event quota per org | no billing provider is wired up |
+| `api_keys` | Personal API keys (`ifk_…`) | SHA-256 hash and a display prefix only |
+| `projects` | A tracked website | `public_key` (ingestion, safe to expose), `settings` JSON (privacy, replay, retention, conversion events) |
+| `event_definitions` | Named and described custom events | `is_conversion` feeds conversion metrics |
 | `funnels` | Saved funnels | steps JSON (event, optional path with `*` wildcard) |
 | `dashboards` | Custom dashboards | widgets JSON |
-| `saved_reports` | Saved report configs | |
-| `data_deletion_requests` | GDPR-style deletion of a visitor/user | executed by the worker |
+| `deletion_requests` | Visitor / user data deletion | `scheduled` → `completed`, set by the ProjectDO |
 
-## ClickHouse (analytics, versioned migrations in `backend/app/db/clickhouse.py`)
+## ProjectDO (`app/worker/do/project.ts`)
 
-Migrations run at API start-up and are tracked in `schema_migrations`. Run manually: `python -m app.db.clickhouse`.
+Durable Object id: the project id. Storage:
 
-### `events`
-One row per tracked event.
-`ENGINE = ReplacingMergeTree(inserted_at) PARTITION BY toYYYYMM(timestamp) ORDER BY (project_id, toDate(timestamp), event, session_id, timestamp, uuid)`,
-TTL 1095 days (per-project retention is enforced by the worker), bloom-filter indexes on `visitor_id`, `user_id`, `path`.
+| Key / table | What |
+|---|---|
+| `open_sessions` table | One row per session in progress (JSON: record so far + event log), rewritten at most once a minute while it changes, deleted when the session is closed |
+| `cfg` | Project settings and quota, pushed from D1 when they change |
+| `meta` | Events this month (quota), total events, last event time and URL (install check) |
+| `days` | UTC days that have data |
+| `epoch` | Bumped after a deletion rewrites stored data |
+| `jobs` | Deletion work still to do |
 
-Columns: identity (`uuid, project_id, event, timestamp, inserted_at, visitor_id, session_id, pageview_id, user_id`),
-page (`url, path, host, title, referrer, referrer_domain`), acquisition (`channel, utm_source/medium/campaign/term/content`),
-context (`country, device_type, browser, browser_version, os, os_version, screen_w/h, viewport_w/h, doc_w/h, lang, is_new_visitor`),
-behaviour (`engaged_ms, scroll_pct, x, y, ex, ey, selector, element_text`), and `props` (JSON string, ZSTD).
+Heatmap accumulators and replay buffers live in memory and are flushed to the StoreDO (see the alarm rules in the
+architecture doc).
 
-Hot fields are real columns so common queries never parse JSON.
+## StoreDO (`app/worker/do/store.ts`)
 
-### `heatmap_points`
-Click and mouse-move samples: `project_id, timestamp, session_id, visitor_id, path, device_type, kind (click|move), x, y, doc_w, doc_h, viewport_w, selector, ex, ey`.
-`ORDER BY (project_id, path, device_type, kind, timestamp)` — exactly the heatmap access pattern.
+Durable Object name: `"<project id>:<YYYY-MM-DD>"`, the UTC day the session **started**. Storage:
 
-### `replay_chunks`
-Index of replay blobs: `project_id, session_id, visitor_id, chunk_index, first_ts, last_ts, event_count, size_bytes, blob_key, has_full_snapshot, url`.
-Payloads live in the blob store (local disk or S3-compatible).
+| Table / key | What |
+|---|---|
+| `sessions (id, vid, uid, data)` | One `SessionRecord` (JSON) per finished session |
+| `logs (id, data)` | The session's full event log (session page timeline) |
+| `replay (id, seq, data)` | Replay frames, stored exactly as uploaded: `[u32 index][u32 length][payload]...` |
+| `heat (path, data)` | Heatmap part per page: per device click cells, movement cells, scroll reach, fold, snapshot sessions |
+| `hx` | Heatmap index for the day: path → device → [clicks, pageviews, has snapshot] |
+| `expires`, `replayExpires` | Expiry times; an alarm deletes replay after 30 days (or the retention period if shorter) and everything after the project's retention period |
 
-### `session_summaries` + `session_summaries_mv`
-`AggregatingMergeTree ORDER BY (project_id, session_id)` populated by a materialised view on `events`:
-start/end, entry/exit URL and path (`argMin/argMax`), first-touch channel and referrer, device/browser/os/country,
-counts (pageviews, events, clicks, rage, dead, errors), engaged time, new-visitor flag, custom event names.
-Queried with `-Merge` / `any` / `sum` finalisation.
+`vid` and `uid` are columns so a deletion request can find a visitor's sessions without parsing records.
+
+## The session record (`SessionRecord` in `app/shared/model.ts`)
+
+Short keys keep day files small. Every report in the dashboard is computed from these fields.
+
+| Key | Meaning |
+|---|---|
+| `id`, `vid`, `uid` | Session id, visitor id, identified user id (or null) |
+| `s`, `e`, `en` | Start and end (epoch ms), engaged ms |
+| `nw`, `fs` | First session of this visitor (0/1); visitor's first-seen time (retention cohorts) |
+| `co`, `dv`, `br`, `os` | Country (ISO-2), device type, browser, OS |
+| `ch`, `rf`, `us`, `um`, `uc` | Channel, referrer domain, UTM source / medium / campaign (first touch of the session) |
+| `eu`, `xu` | Entry and exit URL |
+| `rp` | Number of stored replay frames (0 = no replay) |
+| `pv` | Pageviews: path, time offset, engaged ms, max scroll, fold, page height, Web Vitals, load timings |
+| `ev` | Timeline of meaningful events (no mouse moves or heartbeats), first 500 |
+| `x` | Custom events with properties, first 200 |
+| `er`, `rs` | Errors `[message, source]` and failed resources `[url, type]`, first 50 each |
+| `el` | Rage- and dead-clicked elements, first 50 |
+| `fm` | Forms started / submitted |
+| `n` | Counters: events, clicks, rage clicks, dead clicks, errors, quick-backs |
+
+A session ends after 30 minutes without events, or 24 hours after it started.
 
 ## Event taxonomy (auto-captured)
 
@@ -61,7 +95,7 @@ Queried with `-Merge` / `any` / `sum` finalisation.
 | `$rageclick` | as `$click` + `clicks` |
 | `$deadclick` | as `$click` |
 | `$quickback` | from, dwell_ms |
-| `$mousemove` | points `[x,y,t]` → heatmap_points only |
+| `$mousemove` | points `[x,y,t]`: heatmap movement cells only, not kept in the session |
 | `$form_start` / `$form_submit` / `$form_abandon` | form |
 | `$exception` | message, source, lineno, colno, stack |
 | `$resource_error` | url, resource_type |

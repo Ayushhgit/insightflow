@@ -1,0 +1,242 @@
+/**
+ * Data model shared by the Worker (which builds these records) and the dashboard engine (which reads them).
+ * See docs/architecture.md. Keys are short because a busy day holds thousands of session records.
+ */
+
+export type DeviceType = "desktop" | "tablet" | "mobile";
+export type Props = Record<string, unknown>;
+
+/** One pageview inside a session. */
+export interface PageView {
+  /** Path, normalised (no trailing slash, max 1024 chars). */
+  p: string;
+  /** Milliseconds from session start to this pageview. */
+  t: number;
+  /** Time on page in ms (pageleave duration, or until the next pageview). */
+  d: number;
+  /** Engaged ms on this page (visible tab + recent input). */
+  en: number;
+  /** Max scroll depth, percent 0..100. */
+  sc: number;
+  /** Viewport height (the fold) and document height, px. */
+  vh?: number;
+  dh?: number;
+  /** Web Vitals: lcp/inp/fcp/ttfb in ms, cls unitless. */
+  v?: Partial<Record<VitalKey, number>>;
+  /** Navigation timing: [load_ms, dom_ready_ms, ttfb_ms]. */
+  ld?: [number, number, number];
+}
+
+export type VitalKey = "lcp" | "inp" | "cls" | "fcp" | "ttfb";
+
+/** [offset ms from session start, event name, pageview index (-1 if none)] */
+export type TimelineEntry = [number, string, number];
+/** [offset ms, custom event name, props or null] */
+export type CustomEvent = [number, string, Props | null];
+/** [selector, label text, pageview index, kind: "r" rage | "d" dead] */
+export type ElementHit = [string, string, number, "r" | "d"];
+/** [form id, pageview index, submitted 0|1] */
+export type FormUse = [string, number, 0 | 1];
+
+export interface SessionCounters {
+  /** All events received for the session (after dedupe). */
+  ev: number;
+  clk: number;
+  rage: number;
+  dead: number;
+  err: number;
+  qb: number;
+}
+
+export interface SessionRecord {
+  id: string;
+  /** Visitor id (first-party, random). */
+  vid: string;
+  /** Identified user id, if the site called identify(). */
+  uid: string | null;
+  /** Start / end, epoch ms. */
+  s: number;
+  e: number;
+  /** Engaged ms, summed over pageviews. */
+  en: number;
+  /** 1 when this was the visitor's first session. */
+  nw: 0 | 1;
+  /** Visitor's first-seen time (epoch ms), reported by the tracker; used for retention cohorts. */
+  fs: number;
+  /** Country (ISO-2), device, browser, OS, channel, referrer domain, UTM source/medium/campaign. "" when unknown. */
+  co: string;
+  dv: DeviceType;
+  br: string;
+  os: string;
+  ch: string;
+  rf: string;
+  us: string;
+  um: string;
+  uc: string;
+  /** Entry and exit URL (sensitive params already removed by the tracker). */
+  eu: string;
+  xu: string;
+  /** Number of stored replay frames (0 = no replay). */
+  rp: number;
+  pv: PageView[];
+  /** Ordered timeline of meaningful events (no mouse moves / heartbeats). Capped at TIMELINE_CAP. */
+  ev: TimelineEntry[];
+  x: CustomEvent[];
+  /** Errors: [message, source]. */
+  er: [string, string][];
+  /** Failed resources: [url, type]. */
+  rs: [string, string][];
+  el: ElementHit[];
+  fm: FormUse[];
+  n: SessionCounters;
+}
+
+export const TIMELINE_CAP = 500;
+export const CUSTOM_EVENT_CAP = 200;
+export const LIST_CAP = 50;
+export const SESSION_IDLE_MS = 30 * 60 * 1000;
+export const SESSION_MAX_MS = 24 * 60 * 60 * 1000;
+
+/** Event kept in a session's detail log (session page timeline). */
+export interface LogEvent {
+  uuid: string;
+  timestamp: number;
+  event: string;
+  path: string | null;
+  url: string | null;
+  props: Props | null;
+}
+
+// ------------------------------------------------------------------ heatmaps
+
+/** Click cell: [selector, ex, ey (quantised 0..1), xSum, ySum, docWSum, docHSum, clicks, rage, dead]. */
+export type ClickCell = [string, number, number, number, number, number, number, number, number, number];
+/** Movement cell: [x, y (16px grid, page coords), docW (100px buckets), count]. */
+export type MoveCell = [number, number, number, number];
+
+export interface HeatDevice {
+  /** Pageviews that reported scroll depth (denominator for scroll reach). */
+  pv: number;
+  clicks: number;
+  c: ClickCell[];
+  m: MoveCell[];
+  /** s[i] = pageviews whose max scroll reached at least i*5 percent (i = 0..20). */
+  s: number[];
+  /** [sum of fold px, sum of document height px, samples]. */
+  f: [number, number, number];
+  /** Element labels by selector. */
+  t: Record<string, string>;
+  /** Sessions with replay that viewed the page: [session id, pageview timestamp]. Up to 5. */
+  snap: [string, number][];
+}
+
+export interface HeatPart {
+  path: string;
+  d: Partial<Record<DeviceType, HeatDevice>>;
+}
+
+/** Per-day heatmap index: path → device → [clicks, pageviews, has snapshot 0|1]. */
+export type HeatIndex = Record<string, Partial<Record<DeviceType, [number, number, 0 | 1]>>>;
+
+/** A day of data as served by GET /api/data/days. */
+export interface DayFile {
+  day: string;
+  final: boolean;
+  sessions: SessionRecord[];
+  hx: HeatIndex;
+}
+
+export interface DataIndex {
+  /** Bumped when stored data is rewritten (visitor deletion); cached days from an older epoch are discarded. */
+  epoch: number;
+  /** Days (YYYY-MM-DD, UTC) that have data, ascending. */
+  days: string[];
+  /** Subset of `days` that can still change. */
+  open: string[];
+  today: string;
+}
+
+// ------------------------------------------------------------------ project settings
+
+export interface ProjectSettings {
+  replay_enabled: boolean;
+  replay_sample_rate: number;
+  sample_rate: number;
+  capture_clicks: boolean;
+  capture_scroll: boolean;
+  capture_mousemove: boolean;
+  capture_errors: boolean;
+  capture_performance: boolean;
+  mask_all_inputs: boolean;
+  mask_all_text: boolean;
+  mask_selectors: string[];
+  block_selectors: string[];
+  allowed_domains: string[];
+  conversion_events: string[];
+  retention_days: number;
+  respect_dnt: boolean;
+  require_consent: boolean;
+}
+
+export const DEFAULT_SETTINGS: ProjectSettings = {
+  replay_enabled: true,
+  replay_sample_rate: 1,
+  sample_rate: 1,
+  capture_clicks: true,
+  capture_scroll: true,
+  capture_mousemove: true,
+  capture_errors: true,
+  capture_performance: true,
+  mask_all_inputs: true,
+  mask_all_text: false,
+  mask_selectors: [],
+  block_selectors: [],
+  allowed_domains: [],
+  conversion_events: [],
+  retention_days: 90,
+  respect_dnt: false,
+  require_consent: false,
+};
+
+/** Settings the tracker receives in every ingest response. */
+export type TrackerConfig = Omit<ProjectSettings, "allowed_domains" | "conversion_events" | "retention_days">;
+
+export function trackerConfig(s: ProjectSettings): TrackerConfig {
+  const { allowed_domains: _a, conversion_events: _c, retention_days: _r, ...rest } = s;
+  return rest;
+}
+
+// ------------------------------------------------------------------ helpers shared by Worker and engine
+
+export const DAY_MS = 86_400_000;
+
+/** UTC day key for an epoch-ms timestamp. */
+export function dayOf(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/** Inclusive list of UTC day keys between two YYYY-MM-DD dates. */
+export function daysBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  let t = Date.parse(from + "T00:00:00Z");
+  const end = Date.parse(to + "T00:00:00Z");
+  if (!Number.isFinite(t) || !Number.isFinite(end)) return out;
+  for (; t <= end && out.length < 3660; t += DAY_MS) out.push(dayOf(t));
+  return out;
+}
+
+export function normalizePath(path: string): string {
+  if (!path) return "/";
+  let p = path;
+  if (p.length > 1 && p.endsWith("/")) p = p.replace(/\/+$/, "") || "/";
+  return p.slice(0, 1024);
+}
+
+export function pathOf(url: string | null | undefined): string {
+  if (!url) return "/";
+  try {
+    return normalizePath(new URL(url).pathname);
+  } catch {
+    return "/";
+  }
+}
