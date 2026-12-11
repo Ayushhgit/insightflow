@@ -107,8 +107,14 @@ minute while there is unsaved data:
 - sessions idle for 30 minutes are closed: the record and the full event log go to `StoreDO(project, day)`;
 - replay buffers over 256 KB, older than 5 minutes, or belonging to closed sessions go to the StoreDO;
 - heatmap accumulators are saved every 5 minutes;
-- open sessions that changed since the last alarm are saved, one row each, so a restart loses at most a minute;
 - after 30 seconds without any upload everything in memory is saved, so a quiet project holds nothing unsaved.
+
+Each upload is made durable before it is acknowledged, because an idle DO can be evicted (or restarted by a deploy)
+before the alarm runs: the sessions it touched are snapshotted (one row each), and its replay chunk and heatmap delta
+are appended to `pending_replay` / `pending_heat` in the ProjectDO's SQLite. Those rows are deleted once the StoreDO
+has the data; on start-up the ProjectDO rebuilds its buffers from them. Cost: about three row writes per upload (the
+tracker uploads every 15 s per active visitor), plus the deletes. The visitor counters (quota, install check) are
+saved at most once a minute.
 
 **Reading.** The dashboard asks `GET /api/data/index` for the days that have data and which of them are final, then
 requests only the days it doesn't have cached with `GET /api/data/days`. The Worker streams each day straight from the
@@ -167,8 +173,7 @@ rules engine answers from the same tools and says so in the answer.
 
 ## Known limits
 
-- After a deploy, DOs restart from their last snapshot: up to a minute of open-session state, and replay frames or
-  heatmap points that were only in memory, can be lost.
+- The monthly event counter can lag by up to a minute of events after a restart (it is saved at most once a minute).
 - Long date ranges on busy sites download a lot: a 2,000-session day is roughly 1–2 MB of JSON (compressed in
   transit, cached afterwards).
 - Heatmaps are filtered by device and date only, not by the other dashboard filters.

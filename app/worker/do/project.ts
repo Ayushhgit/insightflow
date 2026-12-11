@@ -2,8 +2,10 @@
  * ProjectDO: the live state of one project. Every tracker upload for the project lands here.
  *
  * In memory: open sessions, heatmap deltas and replay buffers. An alarm runs at most once a minute while there is
- * unsaved work and writes it out in batches: closed sessions, replay and heatmap parts go to StoreDO(project, day);
- * open sessions are snapshotted to this object's own SQLite so a restart loses at most a minute.
+ * unsaved work and writes it out in batches: closed sessions, replay and heatmap parts go to StoreDO(project, day).
+ * Every upload is also made durable here before it is acknowledged: the sessions it touched are snapshotted, and its
+ * replay chunk and heatmap delta go to pending tables that are cleared once a StoreDO has them. An eviction or
+ * restart therefore loses nothing; the constructor rebuilds the buffers from those tables.
  */
 import { DurableObject } from "cloudflare:workers";
 import { HeatAcc, indexEntry } from "../../shared/heat";
@@ -39,6 +41,8 @@ interface ReplayBuf {
   chunks: Uint8Array[];
   bytes: number;
   since: number;
+  /** Highest pending_replay row id included in this buffer. */
+  upto: number;
 }
 interface Meta {
   month: string;
@@ -81,6 +85,8 @@ export class ProjectDO extends DurableObject<Env> {
   private closing = new Map<string, OpenSessionState>();
   private heat = new Map<string, HeatAcc>();
   private heatSince = 0;
+  /** Highest pending_heat row id folded into each day's accumulator. */
+  private heatUpto = new Map<string, number>();
   private replay = new Map<string, ReplayBuf>();
   private reopening = new Map<string, Promise<OpenSessionState | null>>();
   private meta: Meta;
@@ -88,6 +94,7 @@ export class ProjectDO extends DurableObject<Env> {
   private days: Set<string>;
   private jobs: Job[];
   private lastIngest = 0;
+  private metaSavedAt = 0;
   private alarmSet = false;
   private destroyed = false;
 
@@ -95,6 +102,8 @@ export class ProjectDO extends DurableObject<Env> {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS open_sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL) WITHOUT ROWID");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS pending_replay (id INTEGER PRIMARY KEY, sid TEXT NOT NULL, day TEXT NOT NULL, data BLOB NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS pending_heat (id INTEGER PRIMARY KEY, day TEXT NOT NULL, data TEXT NOT NULL)");
     const kv = ctx.storage.kv;
     this.cfg = kv.get<ProjectConfig>("cfg") ?? null;
     this.cfgJson = this.cfg ? JSON.stringify(this.cfg) : "";
@@ -105,9 +114,25 @@ export class ProjectDO extends DurableObject<Env> {
       const st = JSON.parse(row.data) as OpenSessionState;
       this.open.set(st.rec.id, st);
     }
+    // Rebuild the buffers an eviction would otherwise have lost.
+    for (const row of this.sql.exec<{ id: number; sid: string; day: string; data: ArrayBuffer }>("SELECT id, sid, day, data FROM pending_replay ORDER BY id")) {
+      const data = new Uint8Array(row.data);
+      let buf = this.replay.get(row.sid);
+      if (!buf) {
+        buf = { day: row.day, chunks: [], bytes: 0, since: Date.now(), upto: 0 };
+        this.replay.set(row.sid, buf);
+      }
+      buf.chunks.push(data);
+      buf.bytes += data.byteLength;
+      buf.upto = row.id;
+    }
+    for (const row of this.sql.exec<{ id: number; day: string; data: string }>("SELECT id, day, data FROM pending_heat ORDER BY id")) {
+      this.heatFor(row.day).absorb(JSON.parse(row.data) as HeatPart[]);
+      this.heatUpto.set(row.day, row.id);
+    }
     ctx.blockConcurrencyWhile(async () => {
       this.alarmSet = (await ctx.storage.getAlarm()) !== null;
-      if (!this.alarmSet && (this.open.size || this.jobs.length)) await this.ensureAlarm();
+      if (!this.alarmSet && (this.open.size || this.jobs.length || this.replay.size || this.heat.size)) await this.ensureAlarm();
     });
   }
 
@@ -164,14 +189,26 @@ export class ProjectDO extends DurableObject<Env> {
 
     let accepted = 0;
     let lastUrl: string | null = null;
+    // This upload's own heat delta, persisted below and then merged into the day's accumulator.
+    const batchHeat = new Map<string, HeatAcc>();
+    const heatOf = (day: string) => {
+      let h = batchHeat.get(day);
+      if (!h) {
+        h = new HeatAcc();
+        batchHeat.set(day, h);
+      }
+      return h;
+    };
+    const touched = new Set<OpenSessionState>();
     const events = [...b.events].sort((a, c) => a.ts - c.ts);
     for (const ev of events) {
       const st = await this.sessionFor(ev, b);
       if (!st || ev.ts - st.rec.s > SESSION_MAX_MS) continue;
       const day = dayOf(st.rec.s);
-      if (applyEvent(st, ev, this.heatFor(day), settings.replay_enabled)) {
+      if (applyEvent(st, ev, heatOf(day), settings.replay_enabled)) {
         accepted++;
         st.dirty = true;
+        touched.add(st);
         lastUrl = ev.url;
         this.addDay(day);
       }
@@ -184,17 +221,29 @@ export class ProjectDO extends DurableObject<Env> {
         const day = dayOf(st.rec.s);
         let buf = this.replay.get(r.sid);
         if (!buf) {
-          buf = { day, chunks: [], bytes: 0, since: now };
+          buf = { day, chunks: [], bytes: 0, since: now, upto: 0 };
           this.replay.set(r.sid, buf);
         }
         buf.chunks.push(r.data);
         buf.bytes += r.data.byteLength;
+        buf.upto = this.sql.exec<{ id: number }>("INSERT INTO pending_replay (sid, day, data) VALUES (?, ?, ?) RETURNING id", r.sid, day, r.data).one().id;
         st.rpBytes += r.data.byteLength;
-        markReplay(st, r.frames, this.heatFor(day));
+        markReplay(st, r.frames, heatOf(day));
         st.dirty = true;
+        touched.add(st);
         this.addDay(day);
       }
     }
+
+    // Make the upload durable before acknowledging it.
+    for (const [day, acc] of batchHeat) {
+      const parts = acc.parts();
+      if (!parts.length) continue;
+      this.heatFor(day).absorb(parts);
+      const id = this.sql.exec<{ id: number }>("INSERT INTO pending_heat (day, data) VALUES (?, ?) RETURNING id", day, JSON.stringify(parts)).one().id;
+      this.heatUpto.set(day, id);
+    }
+    for (const st of touched) if (st.dirty && this.open.get(st.rec.id) === st) this.snapshot(st);
 
     if (accepted) {
       this.meta.n += accepted;
@@ -202,6 +251,8 @@ export class ProjectDO extends DurableObject<Env> {
       this.meta.lastAt = now;
       if (lastUrl) this.meta.lastUrl = lastUrl;
       this.metaDirty = true;
+      // Counters drive quotas and the install check; keep them at most a minute stale on disk.
+      if (now - this.metaSavedAt > FLUSH_MS) this.saveMeta();
     }
     if (accepted || b.replay) await this.ensureAlarm();
     return { accepted, quotaExceeded: false, settings };
@@ -311,6 +362,7 @@ export class ProjectDO extends DurableObject<Env> {
     }
 
     let heatNow = new Map<string, HeatPart[]>();
+    const heatUptoNow = new Map<string, number>();
     if (this.heat.size && (quiet || now - this.heatSince >= HEAT_FLUSH_MS)) {
       for (const [day, acc] of this.heat) {
         const parts = acc.parts();
@@ -318,16 +370,15 @@ export class ProjectDO extends DurableObject<Env> {
           heatNow.set(day, parts);
           forDay(day).heat.push(...parts);
         }
+        const upto = this.heatUpto.get(day);
+        if (upto !== undefined) heatUptoNow.set(day, upto);
       }
       this.heat = new Map();
     }
 
     // Snapshot open sessions before awaiting, so the state saved is consistent.
     for (const st of this.open.values()) if (st.dirty) this.snapshot(st);
-    if (this.metaDirty) {
-      this.ctx.storage.kv.put("meta", this.meta);
-      this.metaDirty = false;
-    }
+    if (this.metaDirty) this.saveMeta();
 
     const results = await Promise.allSettled([...byDay.values()].map((a) => this.store(a.day).apply(a).then(() => a.day)));
     const failed = new Set<string>();
@@ -346,16 +397,31 @@ export class ProjectDO extends DurableObject<Env> {
       if (!this.open.has(st.rec.id)) this.sql.exec("DELETE FROM open_sessions WHERE id = ?", st.rec.id);
     }
     for (const [sid, buf] of replayNow) {
-      if (!failed.has(buf.day)) continue;
+      if (!failed.has(buf.day)) {
+        this.sql.exec("DELETE FROM pending_replay WHERE sid = ? AND id <= ?", sid, buf.upto);
+        continue;
+      }
       const cur = this.replay.get(sid);
       if (cur) {
         cur.chunks.unshift(...buf.chunks);
         cur.bytes += buf.bytes;
         cur.since = Math.min(cur.since, buf.since);
+        cur.upto = Math.max(cur.upto, buf.upto);
       } else this.replay.set(sid, buf);
     }
     for (const [day, parts] of heatNow) if (failed.has(day)) this.heatFor(day).absorb(parts);
+    for (const [day, upto] of heatUptoNow) {
+      if (failed.has(day)) continue;
+      this.sql.exec("DELETE FROM pending_heat WHERE day = ? AND id <= ?", day, upto);
+      if (this.heatUpto.get(day) === upto) this.heatUpto.delete(day);
+    }
     heatNow = new Map();
+  }
+
+  private saveMeta() {
+    this.ctx.storage.kv.put("meta", this.meta);
+    this.metaDirty = false;
+    this.metaSavedAt = Date.now();
   }
 
   private snapshot(st: OpenSessionState) {
@@ -469,6 +535,7 @@ export class ProjectDO extends DurableObject<Env> {
           map.delete(id);
           this.replay.delete(id);
           this.sql.exec("DELETE FROM open_sessions WHERE id = ?", id);
+          this.sql.exec("DELETE FROM pending_replay WHERE sid = ?", id);
           removed++;
         }
       }
@@ -489,8 +556,11 @@ export class ProjectDO extends DurableObject<Env> {
     this.closing.clear();
     this.replay.clear();
     this.heat.clear();
+    this.heatUpto.clear();
     this.metaDirty = false;
     this.sql.exec("DELETE FROM open_sessions");
+    this.sql.exec("DELETE FROM pending_replay");
+    this.sql.exec("DELETE FROM pending_heat");
     this.jobs = [{ kind: "destroy", days: [...this.days] }];
     this.ctx.storage.kv.put("jobs", this.jobs);
     await this.runJob();

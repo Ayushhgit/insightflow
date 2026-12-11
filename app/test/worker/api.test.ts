@@ -333,6 +333,42 @@ describe("ingest", () => {
     expect(detail.live).toBe(true);
   });
 
+  it("loses no replay, heatmap or session data when evicted before any flush", async () => {
+    const a = await account();
+    const p = await project(a.token, a.orgId);
+    const vid = crypto.randomUUID();
+    const t0 = Date.now() - 3000;
+    const sid = sidAt(t0);
+    const day = dayOf(t0);
+    const f0 = await frame(0, [{ type: 4, data: { href: `${SITE}/pricing`, width: 1280, height: 800 }, timestamp: t0 }]);
+    const f1 = await frame(1, [{ type: 3, data: { source: 2, type: 2, id: 7 }, timestamp: t0 + 900 }]);
+    await body(await ingest(p.public_key, vid, [ev("$pageview", sid, t0)], { rs: sid, frames: [f0] }));
+    await body(
+      await ingest(p.public_key, vid, [ev("$click", sid, t0 + 900, { pr: { selector: "button#buy", text: "Buy now", ex: 0.5, ey: 0.5, x: 640, y: 400 } })], { rs: sid, frames: [f1] }),
+    );
+
+    const replayBytes = async () => new Uint8Array(await (await api(`/api/data/replay?project_id=${p.id}&id=${sid}&day=${day}`, { token: a.token })).arrayBuffer());
+    const clicks = async () => {
+      const heat = await body(await api(`/api/data/heat?project_id=${p.id}&path=/pricing&days=${day}`, { token: a.token }));
+      return heat.parts.reduce((n: number, part: { d: { desktop?: { clicks: number } } }) => n + (part.d.desktop?.clicks ?? 0), 0);
+    };
+
+    // Evicted while everything is still only buffered (no alarm has run).
+    await evictAllDurableObjects();
+    expect(await replayBytes()).toEqual(concat([f0, f1]));
+    expect(await clicks()).toBe(1);
+    const detail = await body(await api(`/api/data/session?project_id=${p.id}&id=${sid}`, { token: a.token }));
+    expect(detail.log.map((e: { event: string }) => e.event)).toEqual(["$pageview", "$click"]);
+    const status = await body(await api(`/api/projects/${p.id}/install-status`, { token: a.token }));
+    expect(status.installed).toBe(true); // counters are saved at most once a minute, so only "installed" is exact here
+
+    // After the write-out the pending copies are gone and nothing is counted twice, even across another restart.
+    await projectStub(env, p.id).flushAll();
+    await evictAllDurableObjects();
+    expect(await replayBytes()).toEqual(concat([f0, f1]));
+    expect(await clicks()).toBe(1);
+  });
+
   it("reopens a saved session when a late event arrives", async () => {
     const a = await account();
     const p = await project(a.token, a.orgId);
