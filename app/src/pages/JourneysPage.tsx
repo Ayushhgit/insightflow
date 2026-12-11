@@ -1,114 +1,202 @@
 import { useMemo, useState } from "react";
-import { ResponsiveContainer, Sankey, Tooltip, type SankeyLinkProps, type SankeyNodeProps } from "recharts";
-import { ArrowRight, LogIn, LogOut, Search, X } from "lucide-react";
+import { ArrowRight, X } from "lucide-react";
 import { analyticsApi } from "@/api/endpoints";
 import type { JourneysResponse } from "@/api/types";
 import { useScopedQuery } from "@/hooks/useScopedQuery";
-import { PageHeader } from "@/components/common/PageHeader";
+import { PageHeader, SectionTitle } from "@/components/common/PageHeader";
 import { DataTable } from "@/components/common/DataTable";
 import { BarList } from "@/components/common/BarList";
 import { EmptyState, ErrorState, LoadingChart } from "@/components/common/StateViews";
-import { CHART_COLORS, tooltipStyle } from "@/components/charts/palette";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { SimpleSelect } from "@/components/ui/select";
-import { fmtInt } from "@/lib/format";
+import { fmtInt, plural } from "@/lib/format";
+import { arr, cn } from "@/lib/utils";
 
-/** Drop invalid/self/cyclic links — Sankey layouts require a DAG. */
-function sanitize(s: JourneysResponse["sankey"] | undefined) {
-  const nodes = (s?.nodes ?? []).map((n) => ({ name: String(n?.name ?? "") }));
-  const n = nodes.length;
-  const adj: Set<number>[] = Array.from({ length: n }, () => new Set());
-  const reaches = (from: number, to: number) => {
-    const seen = new Set<number>();
-    const stack = [from];
-    while (stack.length) {
-      const x = stack.pop()!;
-      if (x === to) return true;
-      if (seen.has(x)) continue;
-      seen.add(x);
-      adj[x].forEach((y) => stack.push(y));
-    }
-    return false;
-  };
-  let dropped = 0;
-  const links: { source: number; target: number; value: number }[] = [];
-  const sorted = [...(s?.links ?? [])].sort((a, b) => (b?.value ?? 0) - (a?.value ?? 0));
-  for (const l of sorted) {
-    const { source, target, value } = l ?? {};
-    if (!Number.isInteger(source) || !Number.isInteger(target) || source < 0 || target < 0 || source >= n || target >= n || !(value > 0)) {
-      dropped++;
-      continue;
-    }
-    if (source === target || reaches(target, source)) {
-      dropped++;
-      continue;
-    }
-    adj[source].add(target);
-    links.push({ source, target, value });
-  }
-  // Keep only nodes referenced by links (Sankey can't lay out isolated nodes nicely).
-  const used = new Set<number>();
-  links.forEach((l) => {
-    used.add(l.source);
-    used.add(l.target);
-  });
-  const remap = new Map<number, number>();
-  const outNodes: { name: string }[] = [];
-  nodes.forEach((node, i) => {
-    if (used.has(i)) {
-      remap.set(i, outNodes.length);
-      outNodes.push(node);
-    }
-  });
-  return {
-    data: { nodes: outNodes, links: links.map((l) => ({ ...l, source: remap.get(l.source)!, target: remap.get(l.target)! })) },
-    dropped,
-  };
+const ORDINAL = ["First page", "Second page", "Third page", "Fourth page", "Fifth page"];
+
+function pageName(p: string) {
+  if (p === "/") return "Home page";
+  return p;
 }
 
-function SankeyNodeShape(props: SankeyNodeProps) {
-  const { x, y, width, height, index, payload } = props;
-  const color = CHART_COLORS[index % CHART_COLORS.length];
-  const name = String(payload?.name ?? "");
-  const label = name.length > 28 ? `${name.slice(0, 27)}…` : name;
-  const containerWidth = (props as unknown as { containerWidth?: number }).containerWidth ?? 0;
-  const right = containerWidth ? x + width + 6 + label.length * 6 > containerWidth : false;
+interface FlowNode {
+  id: number;
+  step: number;
+  page: string;
+  value: number;
+  y: number;
+  h: number;
+}
+interface FlowLink {
+  source: number;
+  target: number;
+  value: number;
+  sy: number;
+  ty: number;
+  w: number;
+}
+
+/**
+ * Step-by-step flow: one column per step, a block per page sized by how many sessions were on it at that step,
+ * ribbons for the moves between them. Built by hand so page names stay readable instead of squeezed into a Sankey.
+ */
+function layoutFlow(s: JourneysResponse["sankey"] | undefined) {
+  const raw = arr(s?.nodes);
+  const nodes: FlowNode[] = raw.map((n, id) => {
+    const m = /^(\d+)\.\s(.*)$/.exec(String(n?.name ?? ""));
+    return { id, step: m ? Number(m[1]) - 1 : 0, page: m ? m[2] : String(n?.name ?? ""), value: 0, y: 0, h: 0 };
+  });
+  const links = arr(s?.links).filter(
+    (l) => Number.isInteger(l?.source) && Number.isInteger(l?.target) && nodes[l.source] && nodes[l.target] && l.value > 0 && nodes[l.target].step > nodes[l.source].step,
+  );
+  const inSum = new Map<number, number>();
+  const outSum = new Map<number, number>();
+  for (const l of links) {
+    outSum.set(l.source, (outSum.get(l.source) ?? 0) + l.value);
+    inSum.set(l.target, (inSum.get(l.target) ?? 0) + l.value);
+  }
+  const used = nodes.filter((n) => inSum.has(n.id) || outSum.has(n.id));
+  for (const n of used) n.value = Math.max(inSum.get(n.id) ?? 0, outSum.get(n.id) ?? 0);
+  const steps = used.length ? Math.max(...used.map((n) => n.step)) + 1 : 0;
+  const columns = Array.from({ length: steps }, (_, i) =>
+    used.filter((n) => n.step === i).sort((a, b) => (a.page === "Other" ? 1 : b.page === "Other" ? -1 : b.value - a.value)),
+  );
+  const maxTotal = Math.max(1, ...columns.map((c) => c.reduce((a, n) => a + n.value, 0)));
+  const unit = Math.max(6, Math.min(48, 300 / maxTotal));
+  const GAP = 10;
+  const MIN_H = 40;
+  let height = 0;
+  for (const col of columns) {
+    let y = 0;
+    for (const n of col) {
+      n.y = y;
+      n.h = Math.max(MIN_H, n.value * unit);
+      y += n.h + GAP;
+    }
+    height = Math.max(height, y - GAP);
+  }
+  // Ribbons: stack each node's outgoing/incoming flows, centered on the node.
+  const byId = new Map(used.map((n) => [n.id, n]));
+  const outOff = new Map<number, number>();
+  const inOff = new Map<number, number>();
+  for (const n of used) {
+    outOff.set(n.id, n.y + (n.h - (outSum.get(n.id) ?? 0) * unit * 0.5) / 2);
+    inOff.set(n.id, n.y + (n.h - (inSum.get(n.id) ?? 0) * unit * 0.5) / 2);
+  }
+  const sorted = [...links].sort((a, b) => byId.get(a.target)!.y - byId.get(b.target)!.y || byId.get(a.source)!.y - byId.get(b.source)!.y);
+  const flow: FlowLink[] = sorted.map((l) => {
+    // Ribbons are drawn thinner than the blocks they join so the blocks stay legible.
+    const w = l.value * unit * 0.5;
+    const sy = outOff.get(l.source)!;
+    outOff.set(l.source, sy + w);
+    const ty = inOff.get(l.target)!;
+    inOff.set(l.target, ty + w);
+    return { source: l.source, target: l.target, value: l.value, sy, ty, w };
+  });
+  return { columns, links: flow, byId, steps, height: Math.max(height, MIN_H) };
+}
+
+function JourneyFlow({ sankey, focus, onFocus }: { sankey: JourneysResponse["sankey"] | undefined; focus: string | null; onFocus: (p: string) => void }) {
+  const flow = useMemo(() => layoutFlow(sankey), [sankey]);
+  const [hover, setHover] = useState<number | null>(null);
+  if (!flow.links.length) return null;
+  const W = 1000;
+  const n = flow.steps;
+  const gap = n > 1 ? 110 : 0;
+  const colW = (W - gap * (n - 1)) / n;
+  const x = (step: number) => step * (colW + gap);
+  const pct = (v: number) => `${(v / W) * 100}%`;
+  const active = (l: FlowLink) => hover === null || l.source === hover || l.target === hover;
+
   return (
-    <g>
-      <rect x={x} y={y} width={width} height={Math.max(height, 1)} fill={color} rx={2} />
-      {height > 8 && (
-        <text
-          x={right ? x - 6 : x + width + 6}
-          y={y + height / 2}
-          textAnchor={right ? "end" : "start"}
-          dominantBaseline="middle"
-          className="fill-foreground font-mono"
-          fontSize={11}
-        >
-          {label}
-          <tspan className="fill-muted-foreground" dx={6}>
-            {fmtInt(Number(payload?.value ?? 0))}
-          </tspan>
-        </text>
-      )}
-    </g>
+    <div className="overflow-x-auto">
+      <div style={{ minWidth: Math.max(560, n * 190) }}>
+        <div className="relative mb-2 h-5">
+          {Array.from({ length: n }).map((_, i) => (
+            <div key={i} className="absolute text-[12.5px] text-muted-foreground" style={{ left: pct(x(i)), width: pct(colW) }}>
+              {ORDINAL[i] ?? `Page ${i + 1}`}
+            </div>
+          ))}
+        </div>
+        <div className="relative" style={{ height: flow.height }}>
+          <svg className="absolute inset-0 h-full w-full" viewBox={`0 0 ${W} ${flow.height}`} preserveAspectRatio="none" aria-hidden>
+            {flow.links.map((l, i) => {
+              const s = flow.byId.get(l.source)!;
+              const t = flow.byId.get(l.target)!;
+              const x0 = x(s.step) + colW;
+              const x1 = x(t.step);
+              const mx = (x0 + x1) / 2;
+              const d = `M${x0},${l.sy} C${mx},${l.sy} ${mx},${l.ty} ${x1},${l.ty} L${x1},${l.ty + l.w} C${mx},${l.ty + l.w} ${mx},${l.sy + l.w} ${x0},${l.sy + l.w} Z`;
+              const other = s.page === "Other" || t.page === "Other";
+              return (
+                <path
+                  key={i}
+                  d={d}
+                  fill={other ? "var(--muted-foreground)" : "var(--primary)"}
+                  fillOpacity={active(l) ? (hover === null ? 0.14 : 0.3) : 0.04}
+                  className="transition-[fill-opacity] duration-150"
+                >
+                  <title>{`${pageName(s.page)} → ${pageName(t.page)}: ${plural(l.value, "session")}`}</title>
+                </path>
+              );
+            })}
+          </svg>
+          {flow.columns.flat().map((node) => {
+            const isFocus = focus !== null && node.page === focus;
+            const dim = hover !== null && hover !== node.id && !flow.links.some((l) => (l.source === hover && l.target === node.id) || (l.target === hover && l.source === node.id));
+            return (
+              <button
+                key={node.id}
+                type="button"
+                disabled={node.page === "Other"}
+                onMouseEnter={() => setHover(node.id)}
+                onMouseLeave={() => setHover(null)}
+                onFocus={() => setHover(node.id)}
+                onBlur={() => setHover(null)}
+                onClick={() => onFocus(node.page)}
+                title={node.page === "Other" ? "Less common pages, grouped" : `${node.page}: ${plural(node.value, "session")}. Select to see what happens around this page.`}
+                className={cn(
+                  "absolute flex flex-col justify-center overflow-hidden rounded-md border-l-[3px] bg-card px-2.5 text-left shadow-[0_0_0_1px_var(--border)] transition-opacity",
+                  node.page === "Other" ? "cursor-default border-l-muted-foreground/40" : "cursor-pointer border-l-primary hover:bg-accent/50",
+                  isFocus && "bg-accent shadow-[0_0_0_1.5px_var(--primary)]",
+                  dim && "opacity-45",
+                )}
+                style={{ left: pct(x(node.step)), width: pct(colW), top: node.y, height: node.h }}
+              >
+                <span className={cn("truncate text-[13.5px] font-medium leading-tight", node.page === "Other" && "text-muted-foreground")}>
+                  {node.page === "Other" ? "Other pages" : pageName(node.page)}
+                </span>
+                <span className="text-[12px] leading-tight text-muted-foreground tabular">{plural(node.value, "session")}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }
 
-function SankeyLinkShape(props: SankeyLinkProps) {
-  const { sourceX, targetX, sourceY, targetY, sourceControlX, targetControlX, linkWidth } = props;
+function PathTrail({ path, onFocus }: { path: string[]; onFocus: (p: string) => void }) {
   return (
-    <path
-      d={`M${sourceX},${sourceY} C${sourceControlX},${sourceY} ${targetControlX},${targetY} ${targetX},${targetY}`}
-      fill="none"
-      stroke="var(--chart-1)"
-      strokeOpacity={0.22}
-      strokeWidth={Math.max(1, linkWidth)}
-      className="transition-[stroke-opacity] hover:[stroke-opacity:0.45]"
-    />
+    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+      {path.map((p, i) => (
+        <span key={i} className="inline-flex items-center gap-1.5">
+          {i > 0 && <ArrowRight className="size-3.5 text-muted-foreground/70" aria-hidden />}
+          <button
+            type="button"
+            className="cursor-pointer font-medium decoration-primary/40 underline-offset-4 hover:text-primary hover:underline"
+            onClick={(e) => {
+              e.stopPropagation();
+              onFocus(p);
+            }}
+            title={`See what happens around ${p}`}
+          >
+            {pageName(p)}
+          </button>
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -118,7 +206,6 @@ export default function JourneysPage() {
   const [draft, setDraft] = useState("");
   const q = useScopedQuery("journeys", (s) => analyticsApi.journeys(s, { steps, page: focus ?? undefined }), [steps, focus]);
   const d = q.data;
-  const sankey = useMemo(() => sanitize(d?.sankey), [d]);
   const pageOptions = useMemo(() => {
     const set = new Set<string>();
     d?.entries?.forEach((e) => set.add(e.path));
@@ -126,60 +213,16 @@ export default function JourneysPage() {
     d?.top_paths?.forEach((p) => p.path?.forEach((x) => set.add(x)));
     return [...set].filter((p) => p && !p.startsWith("("));
   }, [d]);
-  const sankeyHeight = Math.min(720, Math.max(320, sankey.data.nodes.length * 26));
+  const focusOn = (p: string) => {
+    setDraft(p);
+    setFocus(p);
+    requestAnimationFrame(() => document.getElementById("around-page")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+  const hasFlow = arr(d?.sankey?.links).length > 0;
 
   return (
     <div>
-      <PageHeader title="User journeys" description="The paths visitors take through your site, step by step from entry." />
-      <Card className="mb-4">
-        <CardContent className="flex flex-wrap items-end gap-4 pt-4">
-          <div className="space-y-1">
-            <Label>Steps</Label>
-            <SimpleSelect
-              ariaLabel="Steps"
-              className="w-24"
-              value={String(steps)}
-              onValueChange={(v) => setSteps(Number(v))}
-              options={[2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }))}
-            />
-          </div>
-          <form
-            className="flex items-end gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              setFocus(draft.trim() || null);
-            }}
-          >
-            <div className="space-y-1">
-              <Label htmlFor="focus-page">Focus on page</Label>
-              <div className="relative">
-                <Search className="absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input id="focus-page" list="journey-pages" className="w-64 pl-7 font-mono text-xs" placeholder="/pricing" value={draft} onChange={(e) => setDraft(e.target.value)} />
-              </div>
-              <datalist id="journey-pages">
-                {pageOptions.map((p) => (
-                  <option key={p} value={p} />
-                ))}
-              </datalist>
-            </div>
-            <Button type="submit" variant="outline">
-              Analyze page
-            </Button>
-            {focus && (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setFocus(null);
-                  setDraft("");
-                }}
-              >
-                <X /> Clear focus
-              </Button>
-            )}
-          </form>
-        </CardContent>
-      </Card>
+      <PageHeader title="Journeys" description="The routes visitors take through your site, from the page they land on." />
 
       {q.isError && !d ? (
         <Card>
@@ -187,166 +230,199 @@ export default function JourneysPage() {
         </Card>
       ) : (
         <>
-          {focus && (
-            <Card className="mb-4">
-              <CardHeader>
-                <div>
-                  <CardTitle>
-                    Around <span className="font-mono">{focus}</span>
-                  </CardTitle>
-                  <CardDescription>Where visitors came from before this page and where they went next</CardDescription>
-                </div>
-              </CardHeader>
-              <CardContent>
-                {q.isPending ? (
-                  <LoadingChart height={160} />
-                ) : !d?.page ? (
-                  <EmptyState compact title="No visits to this page in the period" />
-                ) : (
-                  <div className="grid gap-4 md:grid-cols-[1fr_auto_1fr]">
-                    <div>
-                      <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                        <LogIn className="size-3.5" /> Previous page
-                      </div>
-                      {d.page.previous.length ? (
-                        <BarList items={d.page.previous.map((p) => ({ key: p.path, label: <span className="font-mono text-xs">{p.path === "(entrance)" ? "Entered site here" : p.path}</span>, value: p.count }))} />
-                      ) : (
-                        <EmptyState compact title="No data" />
-                      )}
-                    </div>
-                    <div className="hidden items-center md:flex">
-                      <div className="flex flex-col items-center gap-1 rounded-lg border bg-accent px-3 py-2 text-center">
-                        <span className="font-mono text-xs font-medium">{d.page.path}</span>
-                        <ArrowRight className="size-4 text-primary" />
-                        <span className="text-[11px] text-muted-foreground">
-                          <LogOut className="mr-1 inline size-3" />
-                          {fmtInt(d.page.exit_count)} exits
-                        </span>
-                      </div>
-                    </div>
-                    <div>
-                      <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                        <ArrowRight className="size-3.5" /> Next page
-                      </div>
-                      {d.page.next.length ? (
-                        <BarList color="bg-chart-2/20" items={d.page.next.map((p) => ({ key: p.path, label: <span className="font-mono text-xs">{p.path === "(exit)" ? "Left the site" : p.path}</span>, value: p.count }))} />
-                      ) : (
-                        <EmptyState compact title="No data" />
-                      )}
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
-
           <Card>
-            <CardHeader>
+            <CardHeader className="flex-wrap items-center">
               <div>
-                <CardTitle>Flow</CardTitle>
-                <CardDescription>Sessions flowing between pages across the first {steps} steps</CardDescription>
+                <CardTitle>How visitors move between pages</CardTitle>
+                <CardDescription>Hover a page to trace its routes; select it to see what happens before and after it</CardDescription>
+              </div>
+              <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                <span id="steps-label">Pages shown</span>
+                <div role="radiogroup" aria-labelledby="steps-label" className="inline-flex rounded-md bg-secondary p-0.5">
+                  {[2, 3, 4, 5].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      role="radio"
+                      aria-checked={steps === n}
+                      onClick={() => setSteps(n)}
+                      className={cn(
+                        "h-8 min-w-8 cursor-pointer rounded-[6px] px-2.5 text-[13px] font-medium tabular transition-colors",
+                        steps === n ? "bg-card text-foreground shadow-sm" : "hover:text-foreground",
+                      )}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
               </div>
             </CardHeader>
             <CardContent>
               {q.isPending ? (
-                <LoadingChart height={360} />
-              ) : sankey.data.links.length === 0 ? (
-                <EmptyState title="Not enough navigation to draw a flow" description="Journeys need sessions with at least two pageviews." />
+                <LoadingChart height={320} />
+              ) : !hasFlow ? (
+                <EmptyState title="No visits moved between pages yet" description="Routes appear once visitors view at least two pages in one visit." />
               ) : (
-                <>
-                  <div className="overflow-x-auto">
-                    <div style={{ height: sankeyHeight, minWidth: 640 }}>
-                      <ResponsiveContainer width="100%" height="100%">
-                        <Sankey
-                          data={sankey.data}
-                          nodePadding={14}
-                          nodeWidth={8}
-                          margin={{ top: 8, right: 160, bottom: 8, left: 8 }}
-                          node={SankeyNodeShape}
-                          link={SankeyLinkShape}
-                          iterations={48}
-                        >
-                          <Tooltip {...tooltipStyle} formatter={(v) => fmtInt(Number(v))} />
-                        </Sankey>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-                  {sankey.dropped > 0 && (
-                    <p className="mt-2 text-[11px] text-muted-foreground">{sankey.dropped} looping or invalid link(s) omitted from the diagram.</p>
-                  )}
-                </>
+                <JourneyFlow sankey={d?.sankey} focus={focus} onFocus={focusOn} />
               )}
             </CardContent>
           </Card>
 
+          <section id="around-page" className="scroll-mt-6">
+            <SectionTitle
+              description="Pick a page to see where visitors were just before it and where they went next."
+              right={
+                <form
+                  className="flex items-center gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setFocus(draft.trim() || null);
+                  }}
+                >
+                  <Input aria-label="Page to look around" list="journey-pages" className="w-56" placeholder="/pricing" value={draft} onChange={(e) => setDraft(e.target.value)} />
+                  <datalist id="journey-pages">
+                    {pageOptions.map((p) => (
+                      <option key={p} value={p} />
+                    ))}
+                  </datalist>
+                  <Button type="submit" variant="outline" disabled={!draft.trim()}>
+                    Show
+                  </Button>
+                  {focus && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Clear page"
+                      onClick={() => {
+                        setFocus(null);
+                        setDraft("");
+                      }}
+                    >
+                      <X />
+                    </Button>
+                  )}
+                </form>
+              }
+            >
+              {focus ? <>Around {pageName(focus)}</> : "Around a page"}
+            </SectionTitle>
+            {!focus ? (
+              <div className="rounded-lg border border-dashed px-5 py-6 text-[14px] text-muted-foreground">
+                {pageOptions.length ? (
+                  <>
+                    Try{" "}
+                    {pageOptions.slice(0, 4).map((p, i) => (
+                      <span key={p}>
+                        {i > 0 && (i === Math.min(4, pageOptions.length) - 1 ? " or " : ", ")}
+                        <button type="button" className="cursor-pointer font-medium text-primary hover:underline" onClick={() => focusOn(p)}>
+                          {pageName(p)}
+                        </button>
+                      </span>
+                    ))}
+                    , or select any page in the flow above.
+                  </>
+                ) : (
+                  "Select any page in the flow above."
+                )}
+              </div>
+            ) : q.isPending ? (
+              <Card className="p-5">
+                <LoadingChart height={160} />
+              </Card>
+            ) : !d?.page || (!d.page.previous.length && !d.page.next.length) ? (
+              <Card>
+                <EmptyState compact title={`Nobody visited ${pageName(focus)} in this period`} description="Check the address, or choose a longer date range." />
+              </Card>
+            ) : (
+              <Card>
+                <div className="grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+                  <div className="p-5">
+                    <h3 className="mb-2 text-[14px] font-semibold">Came from</h3>
+                    <BarList
+                      color="bg-muted-foreground/60"
+                      items={d.page.previous.map((p) => ({
+                        key: p.path,
+                        label: p.path === "(entrance)" ? <span className="text-muted-foreground">Landed here first</span> : pageName(p.path),
+                        value: p.count,
+                        onClick: p.path.startsWith("(") ? undefined : () => focusOn(p.path),
+                      }))}
+                    />
+                  </div>
+                  <div className="flex items-center justify-center border-y px-5 py-4 md:border-x md:border-y-0">
+                    <div className="text-center">
+                      <ArrowRight className="mx-auto mb-2 hidden size-5 text-muted-foreground md:block" aria-hidden />
+                      <div className="max-w-44 break-words text-[15px] font-semibold">{pageName(d.page.path)}</div>
+                      <div className="mt-1 text-[13px] text-muted-foreground">{plural(d.page.exit_count, "visit")} ended here</div>
+                      <ArrowRight className="mx-auto mt-2 hidden size-5 text-muted-foreground md:block" aria-hidden />
+                    </div>
+                  </div>
+                  <div className="p-5">
+                    <h3 className="mb-2 text-[14px] font-semibold">Went to next</h3>
+                    <BarList
+                      items={d.page.next.map((p) => ({
+                        key: p.path,
+                        label: p.path === "(exit)" ? <span className="text-muted-foreground">Left the site</span> : pageName(p.path),
+                        value: p.count,
+                        onClick: p.path.startsWith("(") ? undefined : () => focusOn(p.path),
+                      }))}
+                    />
+                  </div>
+                </div>
+              </Card>
+            )}
+          </section>
+
           <DataTable
-            className="mt-4"
-            title="Top paths"
+            className="mt-10"
+            title="Most common routes"
+            description={`Sequences of up to ${steps} pages in one visit. Select a page to look around it.`}
             exportName="top-paths"
             rows={d?.top_paths}
             loading={q.isPending}
             rowKey={(r, i) => `${(r.path ?? []).join(">")}-${i}`}
             initialSort={{ key: "sessions", dir: "desc" }}
-            pageSize={15}
+            pageSize={10}
+            emptyTitle="No routes in this period"
             columns={[
               {
                 key: "path",
-                header: "Path",
+                header: "Route",
                 value: (r) => (r.path ?? []).join(" > "),
-                cell: (r) => (
-                  <span className="flex flex-wrap items-center gap-1 font-mono text-[11px]">
-                    {(r.path ?? []).map((p, i) => (
-                      <span key={i} className="inline-flex items-center gap-1">
-                        {i > 0 && <ArrowRight className="size-3 text-muted-foreground" />}
-                        <button
-                          type="button"
-                          className="cursor-pointer rounded bg-muted px-1.5 py-0.5 hover:bg-accent"
-                          onClick={() => {
-                            setDraft(p);
-                            setFocus(p);
-                          }}
-                          title="Focus on this page"
-                        >
-                          {p}
-                        </button>
-                      </span>
-                    ))}
-                  </span>
-                ),
+                cell: (r) => <PathTrail path={r.path ?? []} onFocus={focusOn} />,
               },
+              { key: "steps", header: "Pages", align: "right", value: (r) => (r.path ?? []).length, cell: (r) => fmtInt((r.path ?? []).length) },
               { key: "sessions", header: "Sessions", align: "right", bar: true, cell: (r) => fmtInt(r.sessions) },
             ]}
           />
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             <DataTable
-              title="Entry pages"
+              title="Where visits start"
+              description="Landing pages"
               exportName="journey-entries"
               rows={d?.entries}
               loading={q.isPending}
               rowKey={(r) => r.path}
               initialSort={{ key: "sessions", dir: "desc" }}
-              onRowClick={(r) => {
-                setDraft(r.path);
-                setFocus(r.path);
-              }}
+              onRowClick={(r) => focusOn(r.path)}
+              rowLabel={(r) => `Look around ${r.path}`}
               columns={[
-                { key: "path", header: "Page", cell: (r) => <span className="font-mono text-xs">{r.path}</span> },
+                { key: "path", header: "Page", cell: (r) => <span className="font-medium">{pageName(r.path)}</span> },
                 { key: "sessions", header: "Sessions", align: "right", bar: true, cell: (r) => fmtInt(r.sessions) },
               ]}
             />
             <DataTable
-              title="Exit pages"
+              title="Where visits end"
+              description="Last page before leaving"
               exportName="journey-exits"
               rows={d?.exits}
               loading={q.isPending}
               rowKey={(r) => r.path}
               initialSort={{ key: "sessions", dir: "desc" }}
-              onRowClick={(r) => {
-                setDraft(r.path);
-                setFocus(r.path);
-              }}
+              onRowClick={(r) => focusOn(r.path)}
+              rowLabel={(r) => `Look around ${r.path}`}
               columns={[
-                { key: "path", header: "Page", cell: (r) => <span className="font-mono text-xs">{r.path}</span> },
+                { key: "path", header: "Page", cell: (r) => <span className="font-medium">{pageName(r.path)}</span> },
                 { key: "sessions", header: "Sessions", align: "right", bar: true, cell: (r) => fmtInt(r.sessions) },
               ]}
             />

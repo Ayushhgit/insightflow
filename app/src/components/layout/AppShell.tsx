@@ -6,12 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 import { LoadingRows } from "@/components/common/StateViews";
 import { Sidebar } from "./Sidebar";
-import { OrgSelector, ProjectSelector } from "./WorkspaceSwitcher";
-import { DateRangePicker } from "./DateRangePicker";
-import { FilterBar } from "./FilterBar";
-
-const NO_SCOPE = ["/settings"];
-const NO_FILTERS = ["/settings", "/ai", "/sessions/"];
+import { Logo } from "./Logo";
 
 export function PageFallback() {
   return (
@@ -46,9 +41,6 @@ export function AppShell() {
 
   if (!organizations.length) return <Navigate to="/onboarding" replace />;
 
-  const showScope = !NO_SCOPE.some((p) => location.pathname.startsWith(p));
-  const showFilters = !NO_FILTERS.some((p) => location.pathname.startsWith(p));
-
   return (
     <div className="flex min-h-screen">
       <Sidebar
@@ -58,32 +50,13 @@ export function AppShell() {
         onCloseMobile={() => setMobileOpen(false)}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 border-b bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70">
-          <div className="flex h-13 items-center gap-1 px-3 lg:px-5">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="lg:hidden"
-              onClick={() => setMobileOpen(true)}
-              aria-label="Open navigation"
-            >
-              <Menu />
-            </Button>
-            <OrgSelector />
-            <span className="text-muted-foreground/50" aria-hidden>
-              /
-            </span>
-            <ProjectSelector />
-            <div className="flex-1" />
-            {showScope && <DateRangePicker />}
-          </div>
-          {showScope && showFilters && (
-            <div className="border-t border-dashed px-3 py-1.5 lg:px-5">
-              <FilterBar />
-            </div>
-          )}
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/90 px-3 backdrop-blur lg:hidden">
+          <Button variant="ghost" size="icon-sm" onClick={() => setMobileOpen(true)} aria-label="Open navigation">
+            <Menu />
+          </Button>
+          <Logo />
         </header>
-        <main className="mx-auto w-full max-w-[1440px] flex-1 px-3 py-5 lg:px-6">
+        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pb-16 pt-6 lg:px-10 lg:pt-9">
           <ErrorBoundary resetKey={location.pathname}>
             <Suspense fallback={<PageFallback />}>
               <Outlet />

@@ -25,16 +25,16 @@ export function EmptyState({
     <div
       className={cn(
         "flex flex-col items-center justify-center gap-2 text-center",
-        compact ? "py-6" : "py-12",
+        compact ? "py-8" : "py-14",
         className,
       )}
     >
-      <div className="flex size-9 items-center justify-center rounded-full bg-muted text-muted-foreground [&_svg]:size-4">
+      <div className="text-muted-foreground/70 [&_svg]:size-6" aria-hidden>
         {icon ?? <Inbox />}
       </div>
-      <div className="text-[13px] font-medium">{title}</div>
-      {description && <div className="max-w-sm text-xs text-muted-foreground">{description}</div>}
-      {action && <div className="mt-1">{action}</div>}
+      <div className="text-[14.5px] font-semibold">{title}</div>
+      {description && <div className="max-w-md text-[13.5px] text-muted-foreground">{description}</div>}
+      {action && <div className="mt-2">{action}</div>}
     </div>
   );
 }
@@ -60,10 +60,10 @@ export function ErrorState({
       <div className="flex size-9 items-center justify-center rounded-full bg-destructive/10 text-destructive [&_svg]:size-4">
         {offline ? <WifiOff /> : <AlertTriangle />}
       </div>
-      <div className="text-[13px] font-medium">
+      <div className="text-[14.5px] font-semibold">
         {offline ? "API unreachable" : forbidden ? "You don't have access to this" : "Couldn't load this data"}
       </div>
-      <div className="max-w-md text-xs text-muted-foreground break-words">{errorMessage(error)}</div>
+      <div className="max-w-md text-[13.5px] text-muted-foreground break-words">{errorMessage(error)}</div>
       {onRetry && (
         <Button variant="outline" size="sm" onClick={onRetry} className="mt-1">
           <RefreshCw /> Retry
@@ -129,8 +129,8 @@ export function QueryView<T>({
 export function NotSupported({ title, description }: { title: string; description?: string }) {
   return (
     <div className="rounded-md border border-dashed px-4 py-6 text-center">
-      <div className="text-[13px] font-medium">{title}</div>
-      {description && <div className="mt-1 text-xs text-muted-foreground">{description}</div>}
+      <div className="text-[14px] font-medium">{title}</div>
+      {description && <div className="mt-1 text-[13px] text-muted-foreground">{description}</div>}
     </div>
   );
 }

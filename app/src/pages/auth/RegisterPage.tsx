@@ -20,7 +20,7 @@ export default function RegisterPage() {
   return (
     <AuthLayout
       title="Create your account"
-      subtitle="A personal organization is created for you automatically."
+      subtitle="Next, you'll add your website and get a snippet to paste into it."
       footer={
         <>
           Already have an account?{" "}
@@ -35,7 +35,7 @@ export default function RegisterPage() {
         onSubmit={async (e) => {
           e.preventDefault();
           if (password.length < 8) {
-            setError("Password must be at least 8 characters.");
+            setError("Use at least 8 characters for your password.");
             return;
           }
           setError(null);
@@ -51,7 +51,7 @@ export default function RegisterPage() {
       >
         <FormError message={error} />
         <div className="space-y-1.5">
-          <Label htmlFor="name">Name</Label>
+          <Label htmlFor="name">Your name</Label>
           <Input id="name" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <div className="space-y-1.5">
@@ -70,7 +70,7 @@ export default function RegisterPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-          <p className={tooShort ? "text-[11px] text-destructive" : "text-[11px] text-muted-foreground"}>At least 8 characters.</p>
+          <p className={tooShort ? "text-[13px] text-destructive" : "text-[13px] text-muted-foreground"}>At least 8 characters.</p>
         </div>
         <Button type="submit" className="w-full" size="lg" loading={busy}>
           Create account

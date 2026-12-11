@@ -7,12 +7,21 @@ import { PageHeader } from "@/components/common/PageHeader";
 import { DataTable } from "@/components/common/DataTable";
 import { DeviceIcon } from "@/components/common/DeviceIcon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { channelLabel, fmtDuration, fmtInt, fmtPct, orUnknown, titleCase } from "@/lib/format";
+import { channelLabel, countryName, fmtDuration, fmtInt, fmtPct, orUnknown, titleCase } from "@/lib/format";
 
 const TABS = ["channels", "referrers", "campaigns", "pages", "geo", "landing"] as const;
 type Tab = (typeof TABS)[number];
 
-const mono = (v: string | null | undefined) => <span className="font-mono text-xs">{orUnknown(v)}</span>;
+const mono = (v: string | null | undefined) => <span className="font-medium">{orUnknown(v)}</span>;
+
+const CHANNEL_HINT: Record<string, string> = {
+  direct: "Typed the address or used a bookmark",
+  organic_search: "Unpaid results from search engines",
+  social: "Links on social networks",
+  referral: "Links on other websites",
+  paid: "Ads and paid campaigns",
+  email: "Links in emails and newsletters",
+};
 
 export default function TrafficPage() {
   const { addFilter } = useWorkspace();
@@ -28,7 +37,7 @@ export default function TrafficPage() {
 
   return (
     <div>
-      <PageHeader title="Traffic" description="Where visitors come from and what they land on. Click a row to filter the whole workspace." />
+      <PageHeader title="Traffic" description="Where visitors come from and where they land. Select any row to filter every report by it." />
       <Tabs
         value={tab}
         onValueChange={(v) =>
@@ -40,17 +49,18 @@ export default function TrafficPage() {
         }
       >
         <TabsList>
-          <TabsTrigger value="channels">Channels</TabsTrigger>
-          <TabsTrigger value="referrers">Referrers</TabsTrigger>
-          <TabsTrigger value="campaigns">UTM campaigns</TabsTrigger>
+          <TabsTrigger value="channels">Sources</TabsTrigger>
+          <TabsTrigger value="referrers">Referring sites</TabsTrigger>
+          <TabsTrigger value="campaigns">Campaigns</TabsTrigger>
           <TabsTrigger value="pages">Pages</TabsTrigger>
-          <TabsTrigger value="geo">Geo &amp; technology</TabsTrigger>
-          <TabsTrigger value="landing">Landing &amp; exit</TabsTrigger>
+          <TabsTrigger value="geo">Locations &amp; devices</TabsTrigger>
+          <TabsTrigger value="landing">Entry &amp; exit pages</TabsTrigger>
         </TabsList>
 
         <TabsContent value="channels">
           <DataTable
-            title="Channels"
+            title="Traffic sources"
+            description="How visitors found your site"
             exportName="channels"
             rows={d?.channels}
             {...common}
@@ -58,18 +68,29 @@ export default function TrafficPage() {
             initialSort={{ key: "visitors", dir: "desc" }}
             onRowClick={(r) => filterBy("channel", r.channel)}
             columns={[
-              { key: "channel", header: "Channel", value: (r) => r.channel, cell: (r) => channelLabel(r.channel) },
+              {
+                key: "channel",
+                header: "Source",
+                value: (r) => r.channel,
+                cell: (r) => (
+                  <div>
+                    <div className="font-medium">{channelLabel(r.channel)}</div>
+                    {CHANNEL_HINT[r.channel] && <div className="text-[12.5px] text-muted-foreground">{CHANNEL_HINT[r.channel]}</div>}
+                  </div>
+                ),
+              },
               { key: "visitors", header: "Visitors", align: "right", bar: true, cell: (r) => fmtInt(r.visitors) },
               { key: "sessions", header: "Sessions", align: "right", cell: (r) => fmtInt(r.sessions) },
               { key: "bounce_rate", header: "Bounce rate", align: "right", cell: (r) => fmtPct(r.bounce_rate) },
-              { key: "conversion_rate", header: "Conversion", align: "right", cell: (r) => fmtPct(r.conversion_rate, 2) },
+              { key: "conversion_rate", header: "Conversion", align: "right", cell: (r) => fmtPct(r.conversion_rate, 1) },
             ]}
           />
         </TabsContent>
 
         <TabsContent value="referrers">
           <DataTable
-            title="Referring domains"
+            title="Referring sites"
+            description="Other websites that linked visitors to you"
             exportName="referrers"
             rows={d?.referrers}
             {...common}
@@ -78,7 +99,7 @@ export default function TrafficPage() {
             pageSize={25}
             onRowClick={(r) => filterBy("referrer_domain", r.referrer_domain)}
             columns={[
-              { key: "referrer_domain", header: "Referrer", cell: (r) => mono(r.referrer_domain) },
+              { key: "referrer_domain", header: "Site", cell: (r) => mono(r.referrer_domain) },
               { key: "visitors", header: "Visitors", align: "right", bar: true, cell: (r) => fmtInt(r.visitors) },
               { key: "sessions", header: "Sessions", align: "right", cell: (r) => fmtInt(r.sessions) },
             ]}
@@ -87,8 +108,8 @@ export default function TrafficPage() {
 
         <TabsContent value="campaigns">
           <DataTable
-            title="UTM campaigns"
-            description="Sessions tagged with utm_source / utm_medium / utm_campaign"
+            title="Campaigns"
+            description="Visits from links tagged with utm_source, utm_medium and utm_campaign"
             exportName="utm"
             rows={d?.utm}
             {...common}
@@ -96,7 +117,8 @@ export default function TrafficPage() {
             initialSort={{ key: "visitors", dir: "desc" }}
             pageSize={25}
             onRowClick={(r) => filterBy("utm_campaign", r.utm_campaign)}
-            emptyDescription="No UTM-tagged traffic in this period."
+            emptyTitle="No campaign traffic in this period"
+            emptyDescription="Add utm_source, utm_medium and utm_campaign to the links you share to see them here."
             columns={[
               { key: "utm_source", header: "Source", cell: (r) => mono(r.utm_source) },
               { key: "utm_medium", header: "Medium", cell: (r) => mono(r.utm_medium) },
@@ -110,6 +132,7 @@ export default function TrafficPage() {
         <TabsContent value="pages">
           <DataTable
             title="Pages"
+            description="How each page performs: views, time spent and how far people scroll"
             exportName="pages"
             rows={pagesQ.data?.pages}
             loading={pagesQ.isPending}
@@ -123,16 +146,16 @@ export default function TrafficPage() {
               { key: "path", header: "Page", cell: (r) => mono(r.path) },
               { key: "pageviews", header: "Pageviews", align: "right", bar: true, cell: (r) => fmtInt(r.pageviews) },
               { key: "visitors", header: "Visitors", align: "right", cell: (r) => fmtInt(r.visitors) },
-              { key: "avg_engagement_s", header: "Avg. engaged", align: "right", cell: (r) => fmtDuration(r.avg_engagement_s) },
+              { key: "avg_engagement_s", header: "Avg. time", align: "right", cell: (r) => fmtDuration(r.avg_engagement_s) },
               { key: "avg_scroll_pct", header: "Avg. scroll", align: "right", cell: (r) => fmtPct(r.avg_scroll_pct, 0) },
-              { key: "entries", header: "Entries", align: "right", cell: (r) => fmtInt(r.entries) },
-              { key: "exits", header: "Exits", align: "right", cell: (r) => fmtInt(r.exits) },
+              { key: "entries", header: "Entered here", align: "right", cell: (r) => fmtInt(r.entries) },
+              { key: "exits", header: "Left here", align: "right", cell: (r) => fmtInt(r.exits) },
             ]}
           />
         </TabsContent>
 
         <TabsContent value="geo">
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
             <DataTable
               title="Countries"
               exportName="countries"
@@ -142,7 +165,7 @@ export default function TrafficPage() {
               initialSort={{ key: "visitors", dir: "desc" }}
               onRowClick={(r) => filterBy("country", r.country)}
               columns={[
-                { key: "country", header: "Country", cell: (r) => orUnknown(r.country) },
+                { key: "country", header: "Country", value: (r) => countryName(r.country), cell: (r) => countryName(r.country) },
                 { key: "visitors", header: "Visitors", align: "right", bar: true, cell: (r) => fmtInt(r.visitors) },
               ]}
             />
@@ -160,7 +183,7 @@ export default function TrafficPage() {
                   header: "Device",
                   cell: (r) => (
                     <span className="inline-flex items-center gap-2">
-                      <DeviceIcon type={r.device_type} className="size-3.5 text-muted-foreground" />
+                      <DeviceIcon type={r.device_type} className="size-4 text-muted-foreground" />
                       {titleCase(orUnknown(r.device_type))}
                     </span>
                   ),
@@ -190,7 +213,7 @@ export default function TrafficPage() {
               initialSort={{ key: "visitors", dir: "desc" }}
               onRowClick={(r) => filterBy("os", r.os)}
               columns={[
-                { key: "os", header: "OS", cell: (r) => orUnknown(r.os) },
+                { key: "os", header: "System", cell: (r) => orUnknown(r.os) },
                 { key: "visitors", header: "Visitors", align: "right", bar: true, cell: (r) => fmtInt(r.visitors) },
               ]}
             />
@@ -198,9 +221,10 @@ export default function TrafficPage() {
         </TabsContent>
 
         <TabsContent value="landing">
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
             <DataTable
-              title="Landing pages"
+              title="Entry pages"
+              description="The first page of each visit"
               exportName="landing-pages"
               rows={d?.landing_pages}
               {...common}
@@ -210,11 +234,12 @@ export default function TrafficPage() {
               columns={[
                 { key: "path", header: "Page", cell: (r) => mono(r.path) },
                 { key: "sessions", header: "Sessions", align: "right", bar: true, cell: (r) => fmtInt(r.sessions) },
-                { key: "bounce_rate", header: "Bounce", align: "right", cell: (r) => fmtPct(r.bounce_rate) },
+                { key: "bounce_rate", header: "Bounce rate", align: "right", cell: (r) => fmtPct(r.bounce_rate) },
               ]}
             />
             <DataTable
               title="Exit pages"
+              description="The last page people saw before leaving"
               exportName="exit-pages"
               rows={d?.exit_pages}
               {...common}

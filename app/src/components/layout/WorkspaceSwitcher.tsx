@@ -1,10 +1,8 @@
 import { useNavigate } from "react-router-dom";
-import { Building2, ChevronDown, FolderKanban, Plus } from "lucide-react";
+import { Check, ChevronsUpDown, Plus } from "lucide-react";
 import { useWorkspace } from "@/hooks/useWorkspace";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
-  DropdownMenuCheckItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -12,64 +10,76 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 
-export function OrgSelector() {
-  const { organizations, orgId, setOrg, href } = useWorkspace();
-  const navigate = useNavigate();
-  const current = organizations.find((o) => o.id === orgId);
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className="max-w-44 gap-1.5 px-2" aria-label="Select organization">
-          <Building2 className="text-muted-foreground" />
-          <span className="truncate">{current?.name ?? "No organization"}</span>
-          <ChevronDown className="size-3 opacity-60" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenuLabel>Organizations</DropdownMenuLabel>
-        {organizations.map((o) => (
-          <DropdownMenuCheckItem key={o.id} checked={o.id === orgId} onSelect={() => setOrg(o.id)}>
-            <span className="flex-1 truncate">{o.name}</span>
-            <span className="text-[11px] text-muted-foreground">{o.role}</span>
-          </DropdownMenuCheckItem>
-        ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => navigate(href("/settings", { tab: "organization" }))}>
-          <Plus /> New organization
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
+function initials(name: string | undefined) {
+  if (!name) return "?";
+  const parts = name.trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
 }
 
-export function ProjectSelector() {
-  const { projects, project, setProject, projectsLoading, orgId } = useWorkspace();
+/** One switcher for organization and site: the site is what people think in, the organization is context. */
+export function WorkspaceSwitcher({ compact }: { compact?: boolean }) {
+  const { organizations, orgId, setOrg, projects, project, setProject, projectsLoading, href } = useWorkspace();
   const navigate = useNavigate();
-  if (projectsLoading) return <Skeleton className="h-7 w-32" />;
+  const org = organizations.find((o) => o.id === orgId);
+  if (projectsLoading) return <Skeleton className={compact ? "size-9" : "h-12 w-full"} />;
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className="max-w-52 gap-1.5 px-2" aria-label="Select project">
-          <FolderKanban className="text-muted-foreground" />
-          <span className="truncate">{project?.name ?? "No project"}</span>
-          {project?.domain && <span className="hidden truncate text-xs font-normal text-muted-foreground md:inline">{project.domain}</span>}
-          <ChevronDown className="size-3 opacity-60" />
-        </Button>
+        <button
+          type="button"
+          aria-label="Switch site or organization"
+          className={cn(
+            "flex w-full cursor-pointer items-center gap-2.5 rounded-md text-left transition-colors hover:bg-muted",
+            compact ? "size-9 justify-center" : "px-2 py-1.5",
+          )}
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-foreground text-[12px] font-semibold text-background">
+            {initials(project?.name ?? org?.name)}
+          </span>
+          {!compact && (
+            <>
+              <span className="min-w-0 flex-1 leading-tight">
+                <span className="block truncate text-[14px] font-semibold">{project?.name ?? "No site yet"}</span>
+                <span className="block truncate text-[12px] text-muted-foreground">{project?.domain || org?.name}</span>
+              </span>
+              <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
+            </>
+          )}
+        </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenuLabel>Projects</DropdownMenuLabel>
-        {projects.length === 0 && <div className="px-2 py-1.5 text-xs text-muted-foreground">No projects yet</div>}
+      <DropdownMenuContent align="start" className="w-64">
+        <DropdownMenuLabel>Sites in {org?.name ?? "this organization"}</DropdownMenuLabel>
+        {projects.length === 0 && <div className="px-2 py-1.5 text-[13px] text-muted-foreground">No sites yet</div>}
         {projects.map((p) => (
-          <DropdownMenuCheckItem key={p.id} checked={p.id === project?.id} onSelect={() => setProject(p.id)}>
-            <span className="flex-1 truncate">{p.name}</span>
-            <span className="max-w-28 truncate text-[11px] text-muted-foreground">{p.domain}</span>
-          </DropdownMenuCheckItem>
+          <DropdownMenuItem key={p.id} onSelect={() => setProject(p.id)}>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{p.name}</span>
+              {p.domain && <span className="block truncate text-[12px] text-muted-foreground">{p.domain}</span>}
+            </span>
+            {p.id === project?.id && <Check className="text-primary" />}
+          </DropdownMenuItem>
         ))}
-        <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => navigate(`/onboarding?org=${orgId ?? ""}&step=project`)}>
-          <Plus /> New project
+          <Plus /> Add a site
         </DropdownMenuItem>
+        {organizations.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Organizations</DropdownMenuLabel>
+            {organizations.map((o) => (
+              <DropdownMenuItem key={o.id} onSelect={() => setOrg(o.id)}>
+                <span className="flex-1 truncate">{o.name}</span>
+                {o.id === orgId ? <Check className="text-primary" /> : <span className="text-[12px] text-muted-foreground">{o.role}</span>}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuItem onSelect={() => navigate(href("/settings", { tab: "organization" }))}>
+              <Plus /> New organization
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

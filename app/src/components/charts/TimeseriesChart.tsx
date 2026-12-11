@@ -9,6 +9,8 @@ export interface Series {
   label: string;
   color?: string;
   format?: (v: number) => string;
+  /** Comparison series (previous period): dashed, no fill, not toggleable. */
+  dashed?: boolean;
 }
 
 export function TimeseriesChart({
@@ -20,6 +22,7 @@ export function TimeseriesChart({
   variant = "area",
   toggle = true,
   yFormat = fmtCompact,
+  yWidth = 40,
 }: {
   data: Record<string, unknown>[];
   series: Series[];
@@ -29,9 +32,14 @@ export function TimeseriesChart({
   variant?: "area" | "line";
   toggle?: boolean;
   yFormat?: (v: number) => string;
+  /** Y-axis label width in px; widen for labels with units. */
+  yWidth?: number;
 }) {
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const active = series.filter((s) => !hidden[s.key]);
+  const toggleable = series.filter((s) => !s.dashed);
+  // Few buckets: show the points so a single day doesn't read as a trend line.
+  const dots = data.length <= 14;
   const fmtFor = (name: string) => series.find((s) => s.label === name || s.key === name)?.format ?? yFormat;
 
   const common = {
@@ -40,7 +48,7 @@ export function TimeseriesChart({
   };
   const axes = (
     <>
-      <CartesianGrid vertical={false} strokeDasharray="3 3" />
+      <CartesianGrid vertical={false} />
       <XAxis
         dataKey={xKey}
         tickFormatter={(v: string) => fmtBucket(String(v), interval)}
@@ -53,7 +61,7 @@ export function TimeseriesChart({
         tickFormatter={(v: number) => yFormat(v)}
         tickLine={false}
         axisLine={false}
-        width={44}
+        width={yWidth}
         allowDecimals={false}
       />
       <Tooltip
@@ -66,9 +74,10 @@ export function TimeseriesChart({
 
   return (
     <div>
-      {toggle && series.length > 1 && (
-        <div className="mb-2 flex flex-wrap gap-1.5">
-          {series.map((s, i) => {
+      {toggle && toggleable.length > 1 && (
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {toggleable.map((s) => {
+            const i = series.indexOf(s);
             const color = s.color ?? CHART_COLORS[i % CHART_COLORS.length];
             const off = !!hidden[s.key];
             return (
@@ -78,8 +87,8 @@ export function TimeseriesChart({
                 aria-pressed={!off}
                 onClick={() => setHidden((h) => ({ ...h, [s.key]: !h[s.key] }))}
                 className={cn(
-                  "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition",
-                  off ? "text-muted-foreground opacity-60" : "bg-card",
+                  "inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-[12.5px] font-medium transition-colors hover:bg-muted",
+                  off && "text-muted-foreground line-through decoration-muted-foreground/50",
                 )}
               >
                 <span className="size-2 rounded-full" style={{ background: off ? "var(--muted-foreground)" : color }} />
@@ -93,14 +102,6 @@ export function TimeseriesChart({
         <ResponsiveContainer width="100%" height="100%">
           {variant === "area" ? (
             <AreaChart {...common}>
-              <defs>
-                {series.map((s, i) => (
-                  <linearGradient key={s.key} id={`grad-${s.key}`} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={s.color ?? CHART_COLORS[i % CHART_COLORS.length]} stopOpacity={0.22} />
-                    <stop offset="100%" stopColor={s.color ?? CHART_COLORS[i % CHART_COLORS.length]} stopOpacity={0} />
-                  </linearGradient>
-                ))}
-              </defs>
               {axes}
               {active.map((s) => {
                 const i = series.indexOf(s);
@@ -108,14 +109,16 @@ export function TimeseriesChart({
                 return (
                   <Area
                     key={s.key}
-                    type="monotone"
+                    type="linear"
                     dataKey={s.key}
                     name={s.label}
-                    stroke={color}
-                    strokeWidth={1.75}
-                    fill={`url(#grad-${s.key})`}
-                    dot={false}
-                    activeDot={{ r: 3 }}
+                    stroke={s.dashed ? "var(--chart-prev)" : color}
+                    strokeWidth={s.dashed ? 1.5 : 2}
+                    strokeDasharray={s.dashed ? "4 4" : undefined}
+                    fill={s.dashed ? "transparent" : color}
+                    fillOpacity={s.dashed ? 0 : active.filter((x) => !x.dashed).length > 1 ? 0.04 : 0.08}
+                    dot={dots && !s.dashed ? { r: 2.5, strokeWidth: 0, fill: color } : false}
+                    activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--card)" }}
                     connectNulls
                     isAnimationActive={false}
                   />
@@ -131,13 +134,14 @@ export function TimeseriesChart({
                 return (
                   <Line
                     key={s.key}
-                    type="monotone"
+                    type="linear"
                     dataKey={s.key}
                     name={s.label}
-                    stroke={color}
-                    strokeWidth={1.75}
-                    dot={false}
-                    activeDot={{ r: 3 }}
+                    stroke={s.dashed ? "var(--chart-prev)" : color}
+                    strokeWidth={s.dashed ? 1.5 : 2}
+                    strokeDasharray={s.dashed ? "4 4" : undefined}
+                    dot={dots && !s.dashed ? { r: 2.5, strokeWidth: 0, fill: color } : false}
+                    activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--card)" }}
                     connectNulls
                     isAnimationActive={false}
                   />

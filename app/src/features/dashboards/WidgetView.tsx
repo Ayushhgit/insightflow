@@ -10,7 +10,7 @@ import { TimeseriesChart } from "@/components/charts/TimeseriesChart";
 import { FunnelChart } from "@/components/charts/FunnelChart";
 import { CohortGrid } from "@/components/charts/CohortGrid";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
-import { channelLabel, fmtChange, fmtDuration, fmtInt, fmtPct, fmtRelative, orUnknown, titleCase } from "@/lib/format";
+import { channelLabel, countryName, eventLabel, fmtDuration, fmtInt, fmtPct, fmtRelative, orUnknown, titleCase } from "@/lib/format";
 import { cn, isNum } from "@/lib/utils";
 
 export const METRIC_OPTIONS: { value: MetricKey; label: string }[] = [
@@ -18,12 +18,12 @@ export const METRIC_OPTIONS: { value: MetricKey; label: string }[] = [
   { value: "sessions", label: "Sessions" },
   { value: "pageviews", label: "Pageviews" },
   { value: "bounce_rate", label: "Bounce rate" },
-  { value: "avg_engagement_s", label: "Avg. engagement" },
+  { value: "avg_engagement_s", label: "Avg. time engaged" },
   { value: "conversion_rate", label: "Conversion rate" },
 ];
 export const DIMENSION_OPTIONS: { value: BreakdownDimension; label: string }[] = [
-  { value: "channel", label: "Channel" },
-  { value: "device_type", label: "Device type" },
+  { value: "channel", label: "Traffic source" },
+  { value: "device_type", label: "Device" },
   { value: "browser", label: "Browser" },
   { value: "os", label: "Operating system" },
   { value: "country", label: "Country" },
@@ -48,17 +48,19 @@ function MetricWidget({ metric }: { metric: MetricKey }) {
   const bad = isNum(c) && (invert ? c > 0 : c < 0);
   return (
     <div>
-      <div className="text-3xl font-semibold tracking-tight tabular">{fmtMetric(metric, m.value)}</div>
-      <div className="mt-1 flex items-center gap-2 text-xs">
-        {isNum(c) && (
+      <div className="text-[34px] font-semibold leading-tight tracking-[-0.01em]">{fmtMetric(metric, m.value)}</div>
+      {isNum(c) && (
+        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px]">
           <span className={cn("inline-flex items-center font-medium", good && "text-success", bad && "text-destructive")}>
             {c >= 0 ? <ArrowUpRight className="size-3.5" /> : <ArrowDownRight className="size-3.5" />}
-            {fmtChange(c)}
+            {Math.abs(c).toFixed(Math.abs(c) >= 100 ? 0 : 1)}%
           </span>
-        )}
-        <span className="text-muted-foreground">vs {fmtMetric(metric, m.previous)} previous period</span>
-      </div>
-      {metric === "conversion_rate" && m.value === null && <p className="mt-1 text-[11px] text-muted-foreground">No conversion events configured.</p>}
+          <span className="text-muted-foreground">vs {fmtMetric(metric, m.previous)} in the previous period</span>
+        </div>
+      )}
+      {metric === "conversion_rate" && m.value === null && (
+        <p className="mt-1 text-[13px] text-muted-foreground">Choose a conversion event in site settings to see this.</p>
+      )}
     </div>
   );
 }
@@ -75,7 +77,7 @@ function TimeseriesWidget({ metric }: { metric: "visitors" | "sessions" | "pagev
       toggle={false}
       interval={q.data?.interval}
       data={data as unknown as Record<string, unknown>[]}
-      series={[{ key: metric, label: titleCase(metric) }]}
+      series={[{ key: metric, label: METRIC_OPTIONS.find((o) => o.value === metric)?.label ?? titleCase(metric) }]}
     />
   );
 }
@@ -89,7 +91,7 @@ function BreakdownWidget({ dimension }: { dimension: BreakdownDimension }) {
   if (q.isError && !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} compact />;
   let items: { key: string; label: React.ReactNode; value: number }[] = [];
   if (isPath) {
-    items = (pages.data?.pages ?? []).map((p) => ({ key: p.path, label: <span className="font-mono text-xs">{p.path}</span>, value: p.pageviews }));
+    items = (pages.data?.pages ?? []).map((p) => ({ key: p.path, label: <span className="font-medium">{p.path}</span>, value: p.pageviews }));
   } else {
     const t = traffic.data;
     switch (dimension) {
@@ -106,7 +108,7 @@ function BreakdownWidget({ dimension }: { dimension: BreakdownDimension }) {
         items = (t?.os ?? []).map((r) => ({ key: r.os, label: orUnknown(r.os), value: r.visitors }));
         break;
       case "country":
-        items = (t?.countries ?? []).map((r) => ({ key: r.country, label: orUnknown(r.country), value: r.visitors }));
+        items = (t?.countries ?? []).map((r) => ({ key: r.country, label: countryName(r.country), value: r.visitors }));
         break;
     }
   }
@@ -115,7 +117,7 @@ function BreakdownWidget({ dimension }: { dimension: BreakdownDimension }) {
   return (
     <>
       <BarList items={items.map((i, idx) => ({ ...i, key: `${i.key}-${idx}` }))} />
-      <div className="mt-1 text-right text-[10px] text-muted-foreground">{isPath ? "Pageviews" : "Visitors"}</div>
+      <div className="mt-2 text-right text-[12px] text-muted-foreground">{isPath ? "Pageviews" : "Visitors"}</div>
     </>
   );
 }
@@ -152,11 +154,12 @@ function EventsWidget({ event }: { event?: string }) {
     const ts = detail.data?.timeseries ?? [];
     return (
       <div>
-        <div className="mb-2 text-xs text-muted-foreground">
-          <span className="text-lg font-semibold text-foreground tabular">{fmtInt(detail.data?.total)}</span> occurrences · {fmtInt(detail.data?.visitors)} visitors
+        <div className="mb-3 text-[13px] text-muted-foreground">
+          <span className="text-[22px] font-semibold text-foreground">{fmtInt(detail.data?.total)}</span> times, by {fmtInt(detail.data?.visitors)}{" "}
+          {detail.data?.visitors === 1 ? "visitor" : "visitors"}
         </div>
         {ts.length ? (
-          <TimeseriesChart height={170} toggle={false} data={ts as unknown as Record<string, unknown>[]} series={[{ key: "count", label: "Count" }]} />
+          <TimeseriesChart height={170} toggle={false} data={ts as unknown as Record<string, unknown>[]} series={[{ key: "count", label: eventLabel(event) }]} />
         ) : (
           <EmptyState compact title="No occurrences" />
         )}
@@ -171,7 +174,7 @@ function EventsWidget({ event }: { event?: string }) {
     <BarList
       items={rows.map((r) => ({
         key: r.event,
-        label: <span className="font-mono text-xs">{r.event}</span>,
+        label: eventLabel(r.event),
         value: r.count,
         secondary: fmtRelative(r.last_seen),
       }))}

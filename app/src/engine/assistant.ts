@@ -9,7 +9,7 @@ import { ApiError } from "@/api/client";
 import type { Analysis } from "./analysis";
 import { converted, dimension } from "./ctx";
 import { findSessions, sessionOut, sortSessions } from "./sessions";
-import { group, round } from "./util";
+import { count, group, round } from "./util";
 
 type Args = Record<string, unknown>;
 type Result = Record<string, unknown> & { error?: string };
@@ -130,7 +130,7 @@ export const TOOLS: Record<string, Tool> = {
     sessions: (r) =>
       (r.sessions as Row[]).map((s) => ({
         session_id: String(s.session_id),
-        reason: `${s.rage_clicks} rage clicks, ${s.errors} errors, ${s.pageviews} pages on ${s.device_type}`,
+        reason: `${count(Number(s.rage_clicks), "rage click")}, ${count(Number(s.errors), "error")}, ${count(Number(s.pageviews), "page")} on ${s.device_type}`,
       })),
   },
   get_click_targets: {
@@ -338,7 +338,7 @@ export async function askRules(a: Analysis, question: string, note?: string): Pr
   if (res.get_frustration_signals) {
     const f = res.get_frustration_signals.frustration;
     lines.push(
-      `**Frustration:** ${f.rage_clicks} rage clicks, ${f.dead_clicks} dead clicks, ${f.errors} JS errors; ${f.sessions_with_rage} of ${f.total_sessions} sessions had rage clicks.`,
+      `**Frustration:** ${count(f.rage_clicks, "rage click")}, ${count(f.dead_clicks, "dead click")}, ${count(f.errors, "JavaScript error")}; ${f.sessions_with_rage} of ${count(f.total_sessions, "session")} had rage clicks.`,
     );
     const rage = res.get_frustration_signals.top_rage_elements;
     if (rage.length) {

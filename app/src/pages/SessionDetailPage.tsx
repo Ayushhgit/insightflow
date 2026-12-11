@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, Eye, FileText, MousePointer2, MousePointerClick, Sparkle, VideoOff, Zap } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChevronRight, Clock, FileText, Globe2, Link2, MousePointer2, MousePointerClick, Sparkle, Users, VideoOff, Zap } from "lucide-react";
 import { analyticsApi } from "@/api/endpoints";
 import { isNotFound } from "@/api/client";
 import type { Session, SessionEvent } from "@/api/types";
@@ -10,15 +10,14 @@ import { MARKER_STYLE, ReplayPlayer, type MarkerKind, type ReplayMarker, type Re
 import { EmptyState, ErrorState, LoadingRows } from "@/components/common/StateViews";
 import { DeviceIcon } from "@/components/common/DeviceIcon";
 import { SignalBadges } from "./SessionsPage";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader } from "@/components/ui/card";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataTable } from "@/components/common/DataTable";
-import { channelLabel, fmtClock, fmtDateTime, fmtDuration, fmtInt, orUnknown, titleCase, toMs } from "@/lib/format";
+import { channelLabel, countryName, eventLabel as builtinEventLabel, fmtClock, fmtDateTime, fmtDuration, fmtInt, isBuiltinEvent, orUnknown, plural, titleCase, toMs, visitorLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 function markerKind(event: string): MarkerKind | null {
@@ -45,7 +44,14 @@ function str(v: unknown): string | null {
   return typeof v === "string" && v ? v : typeof v === "number" ? String(v) : null;
 }
 
-function eventLabel(e: SessionEvent): string {
+function propValue(v: unknown): string {
+  if (v === null || v === undefined) return "—";
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
+
+/** One-line description of what an event was about (page, element text, error message…). */
+function eventDetail(e: SessionEvent): string {
   const p = e.props ?? {};
   switch (e.event) {
     case "$pageview":
@@ -64,15 +70,15 @@ function eventLabel(e: SessionEvent): string {
       if (!keys.length) return e.path ?? "";
       return keys
         .slice(0, 3)
-        .map((k) => `${k}=${typeof p[k] === "object" ? JSON.stringify(p[k]) : String(p[k])}`)
-        .join(" · ");
+        .map((k) => `${k}: ${propValue(p[k])}`)
+        .join(", ");
     }
   }
 }
 
 function EventIcon({ kind, className }: { kind: MarkerKind | null; className?: string }) {
   const style = kind ? { color: MARKER_STYLE[kind].color } : undefined;
-  const cls = cn("size-3.5 shrink-0", className);
+  const cls = cn("size-4 shrink-0", className);
   switch (kind) {
     case "pageview":
       return <FileText className={cls} style={style} />;
@@ -91,42 +97,75 @@ function EventIcon({ kind, className }: { kind: MarkerKind | null; className?: s
   }
 }
 
-function Meta({ s }: { s: Session }) {
-  const rows: [string, React.ReactNode][] = [
-    ["Visitor", <span className="break-all font-mono text-[11px]">{s.visitor_id}</span>],
-    ["User ID", s.user_id ? <span className="break-all font-mono text-[11px]">{s.user_id}</span> : "Anonymous"],
-    ["Visitor type", s.is_new ? "New visitor" : "Returning visitor"],
-    ["Started", fmtDateTime(s.start)],
-    ["Duration", fmtDuration(s.duration_s)],
-    ["Engaged time", fmtDuration(s.engaged_s)],
-    [
-      "Device",
+function Fact({ icon: Icon, children, title }: { icon: React.ComponentType<{ className?: string }>; children: React.ReactNode; title?: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5" title={title}>
+      <Icon className="size-4 text-muted-foreground" />
+      {children}
+    </span>
+  );
+}
+
+/** The visit's context in one line of plain facts. */
+function Summary({ s }: { s: Session }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[14px] text-foreground/85">
+      <Fact icon={Clock} title="Duration">
+        {fmtDuration(s.duration_s)}
+        {s.engaged_s !== null && s.engaged_s !== undefined && <span className="text-muted-foreground">({fmtDuration(s.engaged_s)} active)</span>}
+      </Fact>
+      <Fact icon={FileText}>{plural(s.pageviews, "page")}</Fact>
       <span className="inline-flex items-center gap-1.5">
-        <DeviceIcon type={s.device_type} className="size-3.5" />
-        {titleCase(orUnknown(s.device_type))}
-      </span>,
-    ],
-    ["Browser", orUnknown(s.browser)],
-    ["OS", orUnknown(s.os)],
-    ["Country", orUnknown(s.country)],
-    ["Channel", channelLabel(s.channel)],
-    ["Referrer", orUnknown(s.referrer_domain)],
-    ["Entry URL", <span className="break-all font-mono text-[11px]">{s.entry_url ?? "—"}</span>],
-    ["Exit URL", <span className="break-all font-mono text-[11px]">{s.exit_url ?? "—"}</span>],
-    ["Pageviews", fmtInt(s.pageviews)],
-    ["Events", fmtInt(s.events)],
+        <DeviceIcon type={s.device_type} className="size-4 text-muted-foreground" />
+        {[s.browser, s.os].filter(Boolean).join(" on ") || titleCase(orUnknown(s.device_type))}
+      </span>
+      <Fact icon={Globe2}>{countryName(s.country)}</Fact>
+      <Fact icon={Link2} title="Traffic source">
+        {channelLabel(s.channel)}
+        {s.referrer_domain && <span className="text-muted-foreground">({s.referrer_domain})</span>}
+      </Fact>
+      {s.rage_clicks + s.dead_clicks + s.errors > 0 && <SignalBadges s={s} size="md" />}
+    </div>
+  );
+}
+
+function Meta({ s, sessionId }: { s: Session; sessionId: string }) {
+  const rows: [string, React.ReactNode][] = [
+    ["Landed on", <span className="break-all">{s.entry_url ?? s.entry_path ?? "—"}</span>],
+    ["Left from", <span className="break-all">{s.exit_url ?? s.exit_path ?? "—"}</span>],
+    ["Started", fmtDateTime(s.start)],
+    ["Ended", fmtDateTime(s.end)],
     ["Clicks", fmtInt(s.clicks)],
-    ["Signals", <SignalBadges s={s} />],
+    ["Events", fmtInt(s.events)],
+    ["Signed-in user", s.user_id ?? "Not identified"],
+    ["Visitor ID", <span className="break-all font-mono text-[12px]">{s.visitor_id}</span>],
+    ["Session ID", <span className="break-all font-mono text-[12px]">{sessionId}</span>],
   ];
   return (
-    <dl className="divide-y text-xs">
+    <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
       {rows.map(([k, v]) => (
-        <div key={k} className="grid grid-cols-[96px_1fr] gap-2 py-1.5">
-          <dt className="text-muted-foreground">{k}</dt>
-          <dd className="min-w-0">{v}</dd>
+        <div key={k} className="min-w-0">
+          <dt className="text-[12.5px] text-muted-foreground">{k}</dt>
+          <dd className="mt-0.5 text-[14px]">{v}</dd>
         </div>
       ))}
     </dl>
+  );
+}
+
+/** Event properties as readable key/value pairs instead of a JSON blob. */
+function Props({ props }: { props: Record<string, unknown> | null }) {
+  const entries = Object.entries(props ?? {});
+  if (!entries.length) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span className="flex max-w-[560px] flex-wrap gap-x-3 gap-y-0.5 text-[12.5px]">
+      {entries.slice(0, 6).map(([k, v]) => (
+        <span key={k} className="min-w-0 max-w-full truncate" title={`${k}: ${propValue(v)}`}>
+          <span className="text-muted-foreground">{k}:</span> {propValue(v)}
+        </span>
+      ))}
+      {entries.length > 6 && <span className="text-muted-foreground">+{entries.length - 6} more</span>}
+    </span>
   );
 }
 
@@ -168,7 +207,7 @@ export default function SessionDetailPage() {
       const kind = markerKind(e.event);
       const t = toMs(e.timestamp);
       if (!kind || t === null) continue;
-      out.push({ id: e.uuid, offset: Math.max(0, t - replayStart), kind, label: eventLabel(e) || e.event });
+      out.push({ id: e.uuid, offset: Math.max(0, t - replayStart), kind, label: eventDetail(e) || builtinEventLabel(e.event) });
     }
     return out;
   }, [events, replayStart]);
@@ -206,37 +245,42 @@ export default function SessionDetailPage() {
     );
   }
 
+  const replayHeight = "min(62vh, 640px)";
+
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Button variant="ghost" size="sm" onClick={back}>
-          <ArrowLeft /> Sessions
-        </Button>
-        <h1 className="truncate text-[17px] font-semibold tracking-tight">Session</h1>
-        <code className="max-w-72 truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]" title={sessionId}>
-          {sessionId}
-        </code>
-        {session && (
-          <>
-            <Badge variant="outline">{fmtDateTime(session.start)}</Badge>
-            <Badge variant="outline">{fmtDuration(session.duration_s)}</Badge>
-            {session.has_replay ? <Badge>Replay</Badge> : <Badge variant="secondary">No replay</Badge>}
-          </>
-        )}
-        <div className="flex-1" />
+      <Button variant="ghost" size="sm" onClick={back} className="-ml-2 mb-3 text-muted-foreground">
+        <ArrowLeft /> Sessions
+      </Button>
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
+          <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.015em]">
+            {session ? visitorLabel(session.visitor_id, session.user_id) : <Skeleton className="h-8 w-48" />}
+          </h1>
+          {session && (
+            <p className="mt-1 text-[14px] text-muted-foreground">
+              {session.is_new ? "First visit" : "Returning visitor"}, {fmtDateTime(session.start)}
+            </p>
+          )}
+        </div>
         {session && (
           <Button variant="outline" size="sm" asChild>
             <Link to={href("/sessions", { visitor_id: session.visitor_id })}>
-              <Eye /> All sessions of this visitor
+              <Users /> All visits by this visitor
             </Link>
           </Button>
         )}
-      </div>
+      </header>
+      {session && (
+        <div className="mb-5">
+          <Summary s={session} />
+        </div>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0">
           {replayQ.isPending ? (
-            <Skeleton className="h-[min(62vh,640px)] w-full rounded-lg" />
+            <Skeleton className="w-full rounded-lg" style={{ height: `calc(${replayHeight} + 120px)` }} />
           ) : hasReplay ? (
             <ReplayPlayer ref={playerRef} events={replayEvents} markers={markers} onTime={setNow} />
           ) : replayQ.isError && !isNotFound(replayQ.error) ? (
@@ -247,11 +291,11 @@ export default function SessionDetailPage() {
             <Card>
               <EmptyState
                 icon={<VideoOff />}
-                title="No replay recorded for this session"
+                title="This visit wasn't recorded"
                 description={
                   <>
-                    Recording may be disabled, this session was outside the replay sample rate, or the visitor's browser blocked the recorder.
-                    Events and metadata are still available.{" "}
+                    Recording may be off, this visit fell outside the replay sample, or the browser blocked the recorder. The timeline and details
+                    are still here.{" "}
                     <Link to={href("/settings", { tab: "project" })} className="text-primary hover:underline">
                       Replay settings
                     </Link>
@@ -262,106 +306,134 @@ export default function SessionDetailPage() {
           )}
         </div>
 
-        <Card className="flex min-h-0 flex-col xl:max-h-[calc(min(62vh,640px)+130px)]">
-          <Tabs defaultValue="events" className="flex min-h-0 flex-1 flex-col">
-            <CardHeader className="pb-0">
-              <TabsList className="w-full">
-                <TabsTrigger value="events" className="flex-1">
-                  Events {events.length > 0 && <span className="text-muted-foreground">({events.length})</span>}
-                </TabsTrigger>
-                <TabsTrigger value="details" className="flex-1">
-                  Details
-                </TabsTrigger>
-              </TabsList>
-            </CardHeader>
-            <TabsContent value="events" className="flex min-h-0 flex-1 flex-col">
-              <div className="flex items-center justify-between px-4 pb-2">
-                <span className="text-[11px] text-muted-foreground">{hasReplay ? "Click an event to jump to it" : "Session timeline"}</span>
-                <div className="flex items-center gap-1.5">
-                  <Switch id="show-all" checked={showAll} onCheckedChange={setShowAll} />
-                  <Label htmlFor="show-all" className="text-[11px] font-normal">
-                    All events
-                  </Label>
-                </div>
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-                {detailQ.isPending ? (
-                  <LoadingRows rows={10} className="px-2" />
-                ) : listed.length === 0 ? (
-                  <EmptyState compact title="No events" />
-                ) : (
-                  <ol className="space-y-px">
-                    {listed.map((e, i) => {
-                      const kind = markerKind(e.event);
-                      const t = toMs(e.timestamp);
-                      const offset = t !== null ? Math.max(0, t - replayStart) : 0;
-                      const label = eventLabel(e);
-                      const content = (
-                        <>
-                          <EventIcon kind={kind} className="mt-0.5" />
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-xs font-medium">{kind ? MARKER_STYLE[kind].label : e.event}</span>
-                            {label && (
-                              <span className="block truncate font-mono text-[11px] text-muted-foreground" title={label}>
-                                {label}
-                              </span>
-                            )}
+        <Card className="flex min-h-0 flex-col xl:max-h-[calc(min(62vh,640px)+124px)]">
+          <CardHeader className="items-center pb-2">
+            <div>
+              <CardTitle>What happened</CardTitle>
+              <CardDescription>{hasReplay ? "Select a moment to jump the replay to it" : "In the order it happened"}</CardDescription>
+            </div>
+          </CardHeader>
+          <div className="flex items-center justify-between border-b px-5 pb-3">
+            <span className="text-[12.5px] text-muted-foreground tabular">
+              {listed.length === events.length ? plural(events.length, "event") : `${fmtInt(listed.length)} of ${fmtInt(events.length)} events`}
+            </span>
+            <div className="flex items-center gap-2">
+              <Switch id="show-all" checked={showAll} onCheckedChange={setShowAll} />
+              <Label htmlFor="show-all" className="text-[12.5px] font-normal text-muted-foreground">
+                Include background events
+              </Label>
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+            {detailQ.isPending ? (
+              <LoadingRows rows={10} className="px-2" />
+            ) : listed.length === 0 ? (
+              <EmptyState compact title="Nothing recorded yet" />
+            ) : (
+              <ol className="space-y-px">
+                {listed.map((e, i) => {
+                  const kind = markerKind(e.event);
+                  const t = toMs(e.timestamp);
+                  const offset = t !== null ? Math.max(0, t - replayStart) : 0;
+                  const label = eventDetail(e);
+                  const content = (
+                    <>
+                      <EventIcon kind={kind} className="mt-0.5" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13.5px] font-medium">{kind && kind !== "custom" ? MARKER_STYLE[kind].label : builtinEventLabel(e.event)}</span>
+                        {label && (
+                          <span className="block truncate text-[12.5px] text-muted-foreground" title={label}>
+                            {label}
                           </span>
-                          <span className="font-mono text-[10px] text-muted-foreground tabular">{fmtClock(offset)}</span>
-                        </>
-                      );
-                      return (
-                        <li key={e.uuid || i}>
-                          {hasReplay ? (
-                            <button
-                              type="button"
-                              onClick={() => playerRef.current?.seek(Math.max(0, offset - 1000))}
-                              className={cn(
-                                "flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted",
-                                i === activeIdx && "bg-accent",
-                              )}
-                            >
-                              {content}
-                            </button>
-                          ) : (
-                            <div className="flex items-start gap-2 px-2 py-1.5">{content}</div>
+                        )}
+                      </span>
+                      <span className="pt-0.5 text-[12px] text-muted-foreground tabular">{fmtClock(offset)}</span>
+                    </>
+                  );
+                  return (
+                    <li key={e.uuid || i}>
+                      {hasReplay ? (
+                        <button
+                          type="button"
+                          onClick={() => playerRef.current?.seek(Math.max(0, offset - 1000))}
+                          className={cn(
+                            "flex w-full cursor-pointer items-start gap-2.5 rounded-md px-2.5 py-2 text-left hover:bg-muted",
+                            i === activeIdx && "bg-accent hover:bg-accent",
                           )}
-                        </li>
-                      );
-                    })}
-                  </ol>
-                )}
-              </div>
-            </TabsContent>
-            <TabsContent value="details" className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-              {session ? <Meta s={session} /> : <LoadingRows rows={10} />}
-            </TabsContent>
-          </Tabs>
+                        >
+                          {content}
+                        </button>
+                      ) : (
+                        <div className="flex items-start gap-2.5 px-2.5 py-2">{content}</div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </div>
         </Card>
       </div>
 
-      <DataTable
-        className="mt-4"
-        title="Raw events"
-        exportName={`session-${sessionId}-events`}
-        rows={events}
-        loading={detailQ.isPending}
-        rowKey={(r, i) => r.uuid || String(i)}
-        pageSize={15}
-        columns={[
-          { key: "timestamp", header: "Time", value: (r) => String(r.timestamp), cell: (r) => fmtDateTime(r.timestamp) },
-          { key: "event", header: "Event", cell: (r) => <span className="font-mono text-xs">{r.event}</span> },
-          { key: "path", header: "Path", cell: (r) => <span className="font-mono text-xs">{r.path ?? "—"}</span> },
-          {
-            key: "props",
-            header: "Properties",
-            value: (r) => (r.props ? JSON.stringify(r.props) : ""),
-            cell: (r) => (
-              <span className="line-clamp-1 max-w-[520px] font-mono text-[11px] text-muted-foreground">{r.props ? JSON.stringify(r.props) : "—"}</span>
-            ),
-          },
-        ]}
-      />
+      <Card className="mt-4">
+        <CardHeader>
+          <CardTitle>Visit details</CardTitle>
+        </CardHeader>
+        <div className="px-5 pb-5">{session ? <Meta s={session} sessionId={sessionId} /> : <LoadingRows rows={4} />}</div>
+      </Card>
+
+      <Collapsible className="mt-4">
+        <CollapsibleTrigger asChild>
+          <Button variant="ghost" size="sm" className="group -ml-2 text-muted-foreground">
+            <ChevronRight className="transition-transform group-data-[state=open]:rotate-90" />
+            <span className="group-data-[state=open]:hidden">Show raw event log</span>
+            <span className="hidden group-data-[state=open]:inline">Hide raw event log</span>
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="mt-2">
+          <DataTable
+            title="Raw event log"
+            description="Every event the tracker sent during this visit, including background ones"
+            exportName={`session-${sessionId}-events`}
+            rows={events}
+            loading={detailQ.isPending}
+            rowKey={(r, i) => r.uuid || String(i)}
+            pageSize={20}
+            columns={[
+              {
+                key: "timestamp",
+                header: "At",
+                value: (r) => String(r.timestamp),
+                cell: (r) => {
+                  const t = toMs(r.timestamp);
+                  return (
+                    <span className="whitespace-nowrap tabular" title={fmtDateTime(r.timestamp)}>
+                      {t !== null ? fmtClock(Math.max(0, t - replayStart)) : "—"}
+                    </span>
+                  );
+                },
+              },
+              {
+                key: "event",
+                header: "Event",
+                cell: (r) => (
+                  <span className="whitespace-nowrap">
+                    {builtinEventLabel(r.event)}
+                    {isBuiltinEvent(r.event) && <span className="ml-1.5 font-mono text-[11.5px] text-muted-foreground">{r.event}</span>}
+                  </span>
+                ),
+              },
+              { key: "path", header: "Page", cell: (r) => <span className="whitespace-nowrap">{r.path ?? "—"}</span> },
+              {
+                key: "props",
+                header: "Details",
+                value: (r) => (r.props ? JSON.stringify(r.props) : ""),
+                cell: (r) => <Props props={r.props} />,
+              },
+            ]}
+          />
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
 }

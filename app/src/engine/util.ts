@@ -73,3 +73,9 @@ export function parseNum(v: unknown): number | null {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
+
+/** "1 rage click" / "3 rage clicks" for generated text. */
+export function count(n: number | null | undefined, one: string, many = `${one}s`): string {
+  const v = n ?? 0;
+  return `${v} ${v === 1 ? one : many}`;
+}

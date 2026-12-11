@@ -125,7 +125,8 @@ export default function DashboardsPage() {
     <div>
       <PageHeader
         title="Dashboards"
-        description="Custom collections of live widgets for this project."
+        description="Your own pages of the numbers and charts you check most."
+        scope="none"
         actions={
           canEdit && (
             <Button onClick={() => setCreateOpen(true)}>
@@ -147,7 +148,7 @@ export default function DashboardsPage() {
           <EmptyState
             icon={<LayoutDashboard />}
             title="No dashboards yet"
-            description="Create a dashboard and add metric, chart, breakdown, funnel, retention or event widgets."
+            description="Make one for each question you ask often, like “How did the launch go?” or “Is checkout healthy?”"
             action={
               canEdit && (
                 <Button size="sm" onClick={() => setCreateOpen(true)}>
@@ -160,19 +161,19 @@ export default function DashboardsPage() {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {(q.data ?? []).map((d) => (
-            <Card key={d.id} className="group relative transition-colors hover:border-primary/40">
-              <Link to={href(`/dashboards/${d.id}`)} className="block p-4">
-                <div className="flex items-center gap-2">
-                  <LayoutDashboard className="size-4 text-primary" />
-                  <span className="truncate text-[14px] font-semibold">{d.name}</span>
+            <Card key={d.id} className="group relative transition-colors hover:border-primary/50">
+              <Link to={href(`/dashboards/${d.id}`)} className="block px-5 py-4 pr-12">
+                <div className="flex items-center gap-2.5">
+                  <LayoutDashboard className="size-[18px] shrink-0 text-primary" strokeWidth={1.75} />
+                  <span className="truncate text-[15px] font-semibold">{d.name}</span>
                 </div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  {(d.widgets ?? []).length} widget{(d.widgets ?? []).length === 1 ? "" : "s"}
-                  {d.updated_at || d.created_at ? ` · updated ${fmtRelative(d.updated_at ?? d.created_at)}` : ""}
+                <div className="mt-1 text-[13px] text-muted-foreground">
+                  {(d.widgets ?? []).length} {(d.widgets ?? []).length === 1 ? "widget" : "widgets"}
+                  {d.updated_at || d.created_at ? `, updated ${fmtRelative(d.updated_at ?? d.created_at)}` : ""}
                 </div>
               </Link>
               {canEdit && (
-                <div className="absolute right-2 top-2">
+                <div className="absolute right-3 top-3">
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${d.name}`}>
@@ -219,7 +220,7 @@ export default function DashboardsPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{deleting?.name}”?</AlertDialogTitle>
-            <AlertDialogDescription>The dashboard and its widget layout are removed. Underlying analytics data is not affected.</AlertDialogDescription>
+            <AlertDialogDescription>The dashboard and its widgets are removed. Your analytics data stays as it is.</AlertDialogDescription>
           </AlertDialogHeader>
           {remove.isError && <FormError message={errorMessage(remove.error)} />}
           <AlertDialogFooter>

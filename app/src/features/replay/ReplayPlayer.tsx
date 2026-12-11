@@ -19,12 +19,12 @@ export interface ReplayMarker {
 }
 
 export const MARKER_STYLE: Record<MarkerKind, { color: string; label: string }> = {
-  pageview: { color: "var(--chart-1)", label: "Pageview" },
+  pageview: { color: "var(--chart-1)", label: "Page view" },
   click: { color: "var(--muted-foreground)", label: "Click" },
   rage: { color: "var(--destructive)", label: "Rage click" },
   dead: { color: "var(--warning)", label: "Dead click" },
   error: { color: "oklch(0.5 0.2 20)", label: "Error" },
-  custom: { color: "var(--chart-3)", label: "Custom event" },
+  custom: { color: "var(--chart-3)", label: "Your event" },
 };
 
 export interface ReplayPlayerHandle {
@@ -228,8 +228,8 @@ export const ReplayPlayer = forwardRef<
   if (sorted.length < 2 || !hasFullSnapshot || initError) {
     return (
       <div className={cn("flex h-72 flex-col items-center justify-center gap-1 rounded-lg border border-dashed text-center", className)}>
-        <div className="text-[13px] font-medium">Replay can't be played</div>
-        <div className="max-w-sm text-xs text-muted-foreground">
+        <div className="text-[14.5px] font-semibold">Replay can't be played</div>
+        <div className="max-w-sm text-[13.5px] text-muted-foreground">
           {initError ??
             (!hasFullSnapshot
               ? "The recording has no page snapshot in a supported format, so the page can't be reconstructed."
@@ -243,29 +243,26 @@ export const ReplayPlayer = forwardRef<
     <div ref={shellRef} className={cn("flex flex-col overflow-hidden rounded-lg border bg-card", className)}>
       <div
         ref={frameRef}
-        className="relative bg-[repeating-linear-gradient(45deg,var(--muted)_0_10px,transparent_10px_20px)]"
-        style={{ height: "min(62vh, 640px)" }}
+        className="relative bg-muted/70"
+        style={{ height: `min(62vh, 640px, ${Math.ceil((avail.width * dims.height) / dims.width) + 32}px)` }}
       >
-        <div ref={stageRef} className="absolute inset-3 flex items-start justify-center">
+        <div ref={stageRef} className="absolute inset-4 flex items-start justify-center">
           <div
-            className="if-replay relative overflow-hidden rounded-md shadow-lg ring-1 ring-border"
+            className="if-replay relative overflow-hidden rounded-md bg-white ring-1 ring-border"
             style={{ width: dims.width * scale, height: dims.height * scale }}
           >
             <div ref={rootRef} />
           </div>
         </div>
         {skipping && (
-          <div className="absolute left-1/2 top-4 -translate-x-1/2 rounded-full bg-foreground/85 px-3 py-1 text-[11px] font-medium text-background">
+          <div className="absolute left-1/2 top-5 -translate-x-1/2 rounded-full bg-foreground/85 px-3 py-1 text-[12.5px] font-medium text-background">
             <FastForward className="mr-1 inline size-3" /> Skipping inactivity
           </div>
         )}
-        <div className="absolute bottom-2 right-3 rounded bg-background/80 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-          {dims.width}×{dims.height} · {Math.round(scale * 100)}%
-        </div>
       </div>
 
       {/* Timeline */}
-      <div className="border-t px-3 pt-3">
+      <div className="border-t px-4 pt-3">
         <div
           ref={trackRef}
           role="slider"
@@ -301,7 +298,7 @@ export const ReplayPlayer = forwardRef<
               return (
                 <span
                   key={m.id}
-                  title={`${MARKER_STYLE[m.kind].label} · ${fmtClock(m.offset)} · ${m.label}`}
+                  title={`${MARKER_STYLE[m.kind].label} at ${fmtClock(m.offset)}: ${m.label}`}
                   className={cn("pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full", big ? "h-3.5 w-[3px]" : "h-2 w-px opacity-60")}
                   style={{ left: `${left}%`, background: MARKER_STYLE[m.kind].color }}
                 />
@@ -312,12 +309,12 @@ export const ReplayPlayer = forwardRef<
             style={{ left: `${pct}%` }}
           />
         </div>
-        <div className="flex flex-wrap gap-x-3 gap-y-1 pb-1 pt-0.5">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 pb-1 pt-1">
           {(Object.keys(MARKER_STYLE) as MarkerKind[])
             .filter((k) => markers.some((m) => m.kind === k))
             .map((k) => (
-              <span key={k} className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
-                <span className="h-2 w-[3px] rounded-full" style={{ background: MARKER_STYLE[k].color }} />
+              <span key={k} className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
+                <span className="h-2.5 w-[3px] rounded-full" style={{ background: MARKER_STYLE[k].color }} />
                 {MARKER_STYLE[k].label}
               </span>
             ))}
@@ -325,11 +322,11 @@ export const ReplayPlayer = forwardRef<
       </div>
 
       {/* Controls */}
-      <div className="flex flex-wrap items-center gap-2 px-3 pb-3 pt-1">
+      <div className="flex flex-wrap items-center gap-3 px-4 pb-3.5 pt-1.5">
         <Button size="icon" onClick={togglePlay} disabled={!ready} aria-label={playing ? "Pause" : "Play"}>
           {playing ? <Pause /> : current >= total - 50 && total > 0 ? <RotateCcw /> : <Play />}
         </Button>
-        <span className="font-mono text-xs tabular">
+        <span className="text-[13.5px] font-medium tabular">
           {fmtClock(shown)} <span className="text-muted-foreground">/ {fmtClock(total)}</span>
         </span>
         <div className="flex-1" />
@@ -341,7 +338,7 @@ export const ReplayPlayer = forwardRef<
               aria-pressed={speed === s}
               onClick={() => changeSpeed(s)}
               className={cn(
-                "h-6 cursor-pointer rounded px-2 font-mono text-[11px]",
+                "h-7 cursor-pointer rounded px-2.5 text-[12.5px] font-medium tabular",
                 speed === s ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
               )}
             >
@@ -351,7 +348,7 @@ export const ReplayPlayer = forwardRef<
         </div>
         <div className="flex items-center gap-1.5">
           <Switch id="skip-inactive" checked={skipInactive} onCheckedChange={changeSkip} />
-          <Label htmlFor="skip-inactive" className="text-xs font-normal">
+          <Label htmlFor="skip-inactive" className="font-normal">
             Skip inactivity
           </Label>
         </div>

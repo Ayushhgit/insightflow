@@ -8,12 +8,12 @@ import { errorMessage } from "@/api/client";
 import { PageFallback } from "./AppShell";
 import { Logo } from "./Logo";
 
-export function FullPageLoader({ label = "Loading workspace…" }: { label?: string }) {
+export function FullPageLoader({ label = "Opening your workspace" }: { label?: string }) {
   return (
-    <div className="flex h-screen flex-col items-center justify-center gap-4">
+    <div className="flex h-screen flex-col items-center justify-center gap-4" aria-busy="true">
       <Logo />
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Loader2 className="size-3.5 animate-spin" /> {label}
+      <div className="flex items-center gap-2 text-[13.5px] text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" /> {label}
       </div>
     </div>
   );
@@ -32,11 +32,11 @@ export function Protected() {
     return (
       <div className="flex h-screen flex-col items-center justify-center gap-3 px-4 text-center">
         <Logo />
-        <div className="text-sm font-medium">Couldn't load your account</div>
-        <div className="max-w-md text-xs text-muted-foreground">{errorMessage(meError)}</div>
+        <div className="mt-2 text-[16px] font-semibold">Couldn't load your account</div>
+        <div className="max-w-md text-[13.5px] text-muted-foreground">{errorMessage(meError)}</div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={() => void refetchMe()}>
-            <RefreshCw /> Retry
+            <RefreshCw /> Try again
           </Button>
           <Button variant="ghost" size="sm" onClick={() => void logout()}>
             <LogOut /> Sign out

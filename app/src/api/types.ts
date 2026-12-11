@@ -185,6 +185,8 @@ export interface OverviewResponse {
     conversion_rate: MetricValue;
   };
   timeseries: { date: string; visitors: number; sessions: number; pageviews: number }[];
+  /** Same buckets for the previous period of equal length (aligned by position), empty when not computed. */
+  previous_timeseries?: { date: string; visitors: number; sessions: number; pageviews: number }[];
   sources: { channel: string; visitors: number; sessions: number }[];
   devices: { device_type: string; visitors: number }[];
   top_pages: { path: string; pageviews: number; visitors: number }[];

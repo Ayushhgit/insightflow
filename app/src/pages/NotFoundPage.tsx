@@ -9,11 +9,11 @@ export default function NotFoundPage() {
   return (
     <EmptyState
       icon={<Compass />}
-      title="Page not found"
-      description="This page doesn't exist in InsightFlow."
+      title="There's no page at this address"
+      description="The link may be old or mistyped. Pick a report from the menu, or start from the overview."
       action={
-        <Button asChild size="sm">
-          <Link to={href("/overview")}>Go to Overview</Link>
+        <Button asChild>
+          <Link to={href("/overview")}>Go to overview</Link>
         </Button>
       }
     />

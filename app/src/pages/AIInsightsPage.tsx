@@ -12,7 +12,6 @@ import {
   ChevronDown,
   FlaskConical,
   Info,
-  Lightbulb,
   ListChecks,
   PlayCircle,
   RefreshCw,
@@ -28,31 +27,28 @@ import { PageHeader, SectionTitle } from "@/components/common/PageHeader";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/common/StateViews";
 import { SimpleBarChart } from "@/components/charts/SimpleBarChart";
 import { CHART_COLORS, tooltipStyle } from "@/components/charts/palette";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/input";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { fmtChange, fmtCompact, fmtNum, fmtRelative, titleCase } from "@/lib/format";
 import { cn, isNum } from "@/lib/utils";
+import { rangeLabel } from "@/lib/dates";
 
 const EXAMPLES = [
   "Why did traffic change compared with the previous period?",
-  "Is conversion dropping anywhere, and on which devices?",
-  "Which pages have the highest form or checkout abandonment?",
-  "Where are visitors most frustrated (rage or dead clicks)?",
-  "Did JavaScript errors spike recently? Which ones matter most?",
-  "Which pages are the slowest, and for which devices?",
-  "How is retention changing for new visitors?",
+  "Where are visitors getting frustrated?",
+  "Which pages are the slowest, and on which devices?",
+  "Which forms do people give up on?",
 ];
 
 const md: Components = {
-  p: ({ children }) => <p className="mb-2 leading-relaxed last:mb-0">{children}</p>,
+  p: ({ children }) => <p className="mb-3 leading-relaxed last:mb-0">{children}</p>,
   ul: ({ children }) => <ul className="mb-2 list-disc space-y-1 pl-5">{children}</ul>,
   ol: ({ children }) => <ol className="mb-2 list-decimal space-y-1 pl-5">{children}</ol>,
-  h1: ({ children }) => <h3 className="mb-2 mt-3 text-sm font-semibold">{children}</h3>,
-  h2: ({ children }) => <h3 className="mb-2 mt-3 text-sm font-semibold">{children}</h3>,
-  h3: ({ children }) => <h4 className="mb-1.5 mt-3 text-[13px] font-semibold">{children}</h4>,
+  h1: ({ children }) => <h3 className="mb-2 mt-4 text-[15px] font-semibold">{children}</h3>,
+  h2: ({ children }) => <h3 className="mb-2 mt-4 text-[15px] font-semibold">{children}</h3>,
+  h3: ({ children }) => <h4 className="mb-1.5 mt-3 text-[14px] font-semibold">{children}</h4>,
   strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
   code: ({ children }) => <code className="rounded bg-muted px-1 py-0.5 font-mono text-[12px]">{children}</code>,
   a: ({ children, href }) => (
@@ -62,7 +58,7 @@ const md: Components = {
   ),
   table: ({ children }) => (
     <div className="my-2 overflow-x-auto">
-      <table className="w-full text-xs">{children}</table>
+      <table className="w-full text-[13px]">{children}</table>
     </div>
   ),
   th: ({ children }) => <th className="border-b px-2 py-1 text-left font-medium text-muted-foreground">{children}</th>,
@@ -75,18 +71,18 @@ function AnswerChart({ chart }: { chart: AskResponse["charts"][number] }) {
   const data = Array.isArray(chart.data) ? chart.data : [];
   if (!data.length || !ys.length) return <EmptyState compact title={chart.title || "Chart"} description="The chart had no data points." />;
   return (
-    <div className="rounded-md border p-3">
-      <div className="mb-2 text-xs font-medium">{chart.title}</div>
+    <div className="rounded-md border p-4">
+      <div className="mb-2 text-[13.5px] font-medium">{chart.title}</div>
       {chart.kind === "line" ? (
         <div style={{ height: 200 }}>
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={data} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-              <CartesianGrid vertical={false} strokeDasharray="3 3" />
+              <CartesianGrid vertical={false} />
               <XAxis dataKey={chart.x} tickLine={false} axisLine={false} minTickGap={20} />
-              <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={(v: number) => fmtCompact(v)} />
+              <YAxis tickLine={false} axisLine={false} width={40} tickFormatter={(v: number) => fmtCompact(v)} />
               <Tooltip {...tooltipStyle} formatter={(v, n) => [fmtNum(Number(v), 2), n]} />
               {ys.map((y, i) => (
-                <Line key={y} type="monotone" dataKey={y} name={titleCase(y)} stroke={CHART_COLORS[i % CHART_COLORS.length]} strokeWidth={1.75} dot={false} isAnimationActive={false} />
+                <Line key={y} type="linear" dataKey={y} name={titleCase(y)} stroke={CHART_COLORS[i % CHART_COLORS.length]} strokeWidth={2} dot={data.length <= 14 ? { r: 2.5, strokeWidth: 0, fill: CHART_COLORS[i % CHART_COLORS.length] } : false} isAnimationActive={false} />
               ))}
             </LineChart>
           </ResponsiveContainer>
@@ -98,51 +94,67 @@ function AnswerChart({ chart }: { chart: AskResponse["charts"][number] }) {
   );
 }
 
+function SubHeading({ children }: { children: ReactNode }) {
+  return <div className="mb-2 text-[13.5px] font-semibold">{children}</div>;
+}
+
 function Answer({ q, a }: { q: string; a: AskResponse }) {
   const { href } = useWorkspace();
   return (
     <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 px-4 py-2.5">
-        <Sparkles className="size-4 text-primary" />
-        <span className="min-w-0 flex-1 text-[13px] font-medium">{q}</span>
-        {a.mode === "llm" ? (
-          <Badge>
-            <Bot /> LLM{a.model ? ` · ${a.model}` : ""}
-          </Badge>
-        ) : (
-          <Badge variant="secondary">
-            <ListChecks /> Rules engine
-          </Badge>
-        )}
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-1 border-b px-5 py-4">
+        <span className="min-w-0 flex-1 text-[16px] font-semibold leading-snug">{q}</span>
+        <span className="inline-flex items-center gap-1.5 pt-0.5 text-[12.5px] text-muted-foreground">
+          {a.mode === "llm" ? (
+            <>
+              <Bot className="size-3.5" /> Answered by AI{a.model ? ` (${a.model})` : ""}
+            </>
+          ) : (
+            <>
+              <ListChecks className="size-3.5" /> Answered by built-in rules
+            </>
+          )}
+        </span>
       </div>
-      <CardContent className="space-y-4 pt-4 text-[13px]">
-        {a.answer_markdown ? <ReactMarkdown remarkPlugins={[remarkGfm]} components={md}>{a.answer_markdown}</ReactMarkdown> : <p className="text-muted-foreground">No narrative answer was returned.</p>}
+      <CardContent className="space-y-6 pt-5 text-[14.5px]">
+        <div className="max-w-[72ch]">
+          {a.answer_markdown ? (
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={md}>
+              {a.answer_markdown}
+            </ReactMarkdown>
+          ) : (
+            <p className="text-muted-foreground">No written answer came back. The numbers below are still from your data.</p>
+          )}
+        </div>
 
         {(a.facts ?? []).length > 0 && (
           <div>
-            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Facts (from your data)</div>
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+            <SubHeading>The numbers behind this</SubHeading>
+            <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border md:grid-cols-4">
               {a.facts.map((f, i) => (
-                <div key={i} className="rounded-md border px-3 py-2">
-                  <div className="truncate text-[11px] text-muted-foreground">{f.label}</div>
-                  <div className="text-sm font-semibold tabular">{f.value === null || f.value === undefined ? "—" : typeof f.value === "number" ? fmtNum(f.value, 2) : String(f.value)}</div>
+                <div key={i} className="bg-card px-4 py-3">
+                  <dt className="truncate text-[12.5px] text-muted-foreground" title={f.label}>
+                    {f.label}
+                  </dt>
+                  <dd className="text-[17px] font-semibold">
+                    {f.value === null || f.value === undefined ? "—" : typeof f.value === "number" ? fmtNum(f.value, 2) : String(f.value)}
+                  </dd>
                 </div>
               ))}
-            </div>
+            </dl>
           </div>
         )}
 
         {(a.hypotheses ?? []).length > 0 && (
-          <div className="rounded-md border border-warning/40 bg-warning/8 p-3">
-            <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-warning">
-              <FlaskConical className="size-3.5" /> Hypotheses — not verified
+          <div className="rounded-md bg-warning/10 px-4 py-3">
+            <div className="mb-1.5 flex items-center gap-1.5 text-[13.5px] font-semibold">
+              <FlaskConical className="size-4 text-warning" /> Possible explanations, not yet checked
             </div>
-            <ul className="list-disc space-y-1 pl-5 text-[13px]">
+            <ul className="list-disc space-y-1 pl-5 text-[14px]">
               {a.hypotheses.map((h, i) => (
                 <li key={i}>{h}</li>
               ))}
             </ul>
-            <p className="mt-1.5 text-[11px] text-muted-foreground">Possible explanations to investigate. They are not conclusions drawn from verified data.</p>
           </div>
         )}
 
@@ -156,15 +168,18 @@ function Answer({ q, a }: { q: string; a: AskResponse }) {
 
         {(a.sessions ?? []).length > 0 && (
           <div>
-            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Sessions to watch</div>
-            <ul className="space-y-1">
+            <SubHeading>Sessions worth watching</SubHeading>
+            <ul className="-mx-2">
               {a.sessions.map((s) => (
                 <li key={s.session_id}>
-                  <Link to={href(`/sessions/${encodeURIComponent(s.session_id)}`)} className="group flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted">
-                    <PlayCircle className="size-4 text-primary" />
-                    <span className="truncate font-mono text-[11px]">{s.session_id}</span>
-                    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{s.reason}</span>
-                    <ArrowRight className="size-3.5 opacity-0 group-hover:opacity-100" />
+                  <Link
+                    to={href(`/sessions/${encodeURIComponent(s.session_id)}`)}
+                    className="group flex items-center gap-3 rounded-md px-2 py-2 hover:bg-muted"
+                  >
+                    <PlayCircle className="size-4 shrink-0 text-primary" />
+                    <span className="min-w-0 flex-1 truncate text-[14px]">{s.reason || "Watch this session"}</span>
+                    <span className="hidden shrink-0 font-mono text-[11.5px] text-muted-foreground sm:inline">{s.session_id.slice(0, 10)}</span>
+                    <ArrowRight className="size-4 text-muted-foreground opacity-0 group-hover:opacity-100" />
                   </Link>
                 </li>
               ))}
@@ -174,21 +189,20 @@ function Answer({ q, a }: { q: string; a: AskResponse }) {
 
         {(a.evidence ?? []).length > 0 && (
           <Collapsible>
-            <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground">
-              <Wrench className="size-3.5" /> Evidence · {a.evidence.length} tool call{a.evidence.length === 1 ? "" : "s"}
+            <CollapsibleTrigger className="group flex cursor-pointer items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
+              <Wrench className="size-3.5" /> How this was worked out ({a.evidence.length} {a.evidence.length === 1 ? "lookup" : "lookups"})
               <ChevronDown className="size-3.5 transition-transform group-data-[state=open]:rotate-180" />
             </CollapsibleTrigger>
             <CollapsibleContent className="mt-2 space-y-2">
               {a.evidence.map((e, i) => (
                 <Collapsible key={i} className="rounded-md border">
                   <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left">
-                    <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">{e.tool}</code>
-                    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{e.summary}</span>
+                    <span className="min-w-0 flex-1 truncate text-[13px]">{e.summary || e.tool}</span>
+                    <code className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">{e.tool}</code>
                     <ChevronDown className="size-3.5 shrink-0 transition-transform group-data-[state=open]:rotate-180" />
                   </CollapsibleTrigger>
                   <CollapsibleContent className="border-t px-3 py-2">
-                    <div className="mb-1 text-xs">{e.summary}</div>
-                    <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px]">{JSON.stringify(e.args, null, 2)}</pre>
+                    <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-[11.5px]">{JSON.stringify(e.args, null, 2)}</pre>
                   </CollapsibleContent>
                 </Collapsible>
               ))}
@@ -200,58 +214,66 @@ function Answer({ q, a }: { q: string; a: AskResponse }) {
   );
 }
 
-const SEVERITY: Record<Insight["severity"], { icon: ReactNode; ring: string; badge: "destructive" | "warning" | "secondary"; label: string }> = {
-  critical: { icon: <AlertOctagon className="size-4 text-destructive" />, ring: "border-l-destructive", badge: "destructive", label: "Critical" },
-  warning: { icon: <AlertTriangle className="size-4 text-warning" />, ring: "border-l-warning", badge: "warning", label: "Warning" },
-  info: { icon: <Info className="size-4 text-chart-3" />, ring: "border-l-chart-3", badge: "secondary", label: "Info" },
+const SEVERITY: Record<Insight["severity"], { icon: ReactNode; label: string; tone: string }> = {
+  critical: { icon: <AlertOctagon className="size-[18px] text-destructive" />, label: "Needs attention", tone: "text-destructive" },
+  warning: { icon: <AlertTriangle className="size-[18px] text-warning" />, label: "Worth a look", tone: "text-[color-mix(in_oklch,var(--warning)_70%,var(--foreground))]" },
+  info: { icon: <Info className="size-[18px] text-chart-5" />, label: "For your information", tone: "text-muted-foreground" },
 };
 
-function InsightCard({ i }: { i: Insight }) {
+const isPctMetric = (m: string | null | undefined) => !!m && /(_pct|_rate)$/.test(m);
+
+/** "rage_session_pct" → "Rage sessions"; the unit moves to the value. */
+function metricLabel(m: string) {
+  const base = m.replace(/_(pct|rate)$/, "").replace(/_s$/, "").replace(/_/g, " ");
+  return base.charAt(0).toUpperCase() + base.slice(1);
+}
+
+function fmtMetricValue(m: string | null | undefined, v: number | null | undefined) {
+  if (!isNum(v)) return "—";
+  return isPctMetric(m) ? `${fmtNum(v, 1)}%` : fmtNum(v, 2);
+}
+
+function InsightRow({ i }: { i: Insight }) {
   const { href } = useWorkspace();
   const sev = SEVERITY[i.severity] ?? SEVERITY.info;
   const internal = i.link && i.link.startsWith("/");
   return (
-    <Card className={cn("flex flex-col border-l-[3px] p-4", sev.ring)}>
-      <div className="flex items-start gap-2">
+    <li className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-5 py-4 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+      <span className="pt-0.5" aria-hidden>
         {sev.icon}
-        <div className="min-w-0 flex-1">
-          <div className="text-[13px] font-semibold leading-snug">{i.title}</div>
-          <div className="mt-0.5 flex flex-wrap gap-1">
-            <Badge variant={sev.badge}>{sev.label}</Badge>
-            <Badge variant="outline">{titleCase(i.kind)}</Badge>
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className={cn("text-[12.5px] font-medium", sev.tone)}>{sev.label}</div>
+        <div className="text-[15px] font-semibold leading-snug">{i.title}</div>
+        <p className="mt-1 max-w-[75ch] text-[14px] leading-relaxed text-muted-foreground">{i.description}</p>
+        {(isNum(i.current) || isNum(i.previous)) && (
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-2 text-[13.5px]">
+            {i.metric && <span className="text-muted-foreground">{metricLabel(i.metric)}:</span>}
+            <span className="font-semibold">{fmtMetricValue(i.metric, i.current)}</span>
+            {isNum(i.previous) && <span className="text-muted-foreground">from {fmtMetricValue(i.metric, i.previous)}</span>}
+            {isNum(i.change_pct) && (
+              <span className={cn("font-medium", i.change_pct < 0 ? "text-destructive" : "text-success")}>({fmtChange(i.change_pct)})</span>
+            )}
           </div>
-        </div>
+        )}
       </div>
-      <p className="mt-2 flex-1 text-xs leading-relaxed text-muted-foreground">{i.description}</p>
-      {(isNum(i.current) || isNum(i.previous)) && (
-        <div className="mt-3 flex items-baseline gap-2 text-xs tabular">
-          {i.metric && <span className="text-muted-foreground">{titleCase(i.metric)}</span>}
-          <span className="font-semibold">{fmtNum(i.current, 2)}</span>
-          {isNum(i.previous) && <span className="text-muted-foreground">vs {fmtNum(i.previous, 2)}</span>}
-          {isNum(i.change_pct) && (
-            <span className={cn("ml-auto font-medium", i.change_pct < 0 ? "text-destructive" : "text-success")}>{fmtChange(i.change_pct)}</span>
-          )}
-        </div>
-      )}
       {i.link && (
-        <Button asChild variant="outline" size="sm" className="mt-3 self-start">
+        <Button asChild variant="outline" size="sm" className="col-start-2 mt-3 justify-self-start sm:col-start-3 sm:row-start-1 sm:mt-0 sm:self-start">
           {internal ? (
-            <Link to={href(i.link)}>
-              Investigate <ArrowRight />
-            </Link>
+            <Link to={href(i.link)}>Investigate</Link>
           ) : (
             <a href={i.link} target="_blank" rel="noreferrer">
-              Open <ArrowRight />
+              Open
             </a>
           )}
         </Button>
       )}
-    </Card>
+    </li>
   );
 }
 
 export default function AIInsightsPage() {
-  const { projectId, from, to } = useWorkspace();
+  const { projectId, from, to, preset } = useWorkspace();
   const [question, setQuestion] = useState("");
   const [history, setHistory] = useState<{ id: number; q: string; a: AskResponse }[]>([]);
 
@@ -278,75 +300,82 @@ export default function AIInsightsPage() {
     if (t && !ask.isPending) ask.mutate(t);
   };
 
+  const periodLabel = rangeLabel(preset, from, to);
+
   return (
     <div>
-      <PageHeader title="AI Insights" description="Ask questions about your analytics in plain language. Answers cite the data they used." />
+      <PageHeader title="Ask AI" description="Ask about your site in plain words. Every answer shows the numbers it used." scope="date" />
 
-      <Card>
-        <CardContent className="pt-4">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <Card className="self-start focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/15">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               submit(question);
             }}
           >
-            <div className="relative">
-              <Textarea
-                aria-label="Ask a question"
-                className="min-h-20 resize-none pr-28 text-[14px]"
-                placeholder="e.g. Why did signups drop on mobile last week?"
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    submit(question);
-                  }
-                }}
-              />
-              <Button type="submit" className="absolute bottom-2 right-2" loading={ask.isPending} disabled={!question.trim()}>
+            <Textarea
+              aria-label="Ask a question"
+              className="min-h-28 resize-none border-0 bg-transparent px-5 pt-4 text-[17px] leading-relaxed focus-visible:outline-none focus-visible:ring-0"
+              placeholder="What would you like to know? For example: why did signups drop on mobile?"
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  submit(question);
+                }
+              }}
+            />
+            <div className="flex flex-wrap items-center gap-3 border-t px-5 py-3">
+              <span className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
+                Uses data from{" "}
+                {periodLabel === "Today" ? "today" : periodLabel.startsWith("Last") ? `the ${periodLabel.toLowerCase()}` : periodLabel}. Filters don't apply here. Enter to send, Shift+Enter for a new line.
+              </span>
+              <Button type="submit" loading={ask.isPending} disabled={!question.trim()}>
                 <Send /> Ask
               </Button>
             </div>
           </form>
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {EXAMPLES.map((ex) => (
-              <button
-                key={ex}
-                type="button"
-                disabled={ask.isPending}
-                onClick={() => {
-                  setQuestion(ex);
-                  submit(ex);
-                }}
-                className="cursor-pointer rounded-full border bg-card px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground disabled:opacity-50"
-              >
-                <Lightbulb className="mr-1 inline size-3" />
-                {ex}
-              </button>
-            ))}
-          </div>
-          <p className="mt-2 text-[11px] text-muted-foreground">
-            Answers use the selected date range ({from} → {to}). Filters are not applied to AI questions.
-          </p>
-        </CardContent>
-      </Card>
+        </Card>
 
-      <div className="mt-4 space-y-4">
+        <div>
+          <div className="mb-1.5 text-[13.5px] font-semibold">Try asking</div>
+          <ul className="-mx-2">
+            {EXAMPLES.map((ex) => (
+              <li key={ex}>
+                <button
+                  type="button"
+                  disabled={ask.isPending}
+                  onClick={() => {
+                    setQuestion(ex);
+                    submit(ex);
+                  }}
+                  className="w-full cursor-pointer rounded-md px-2 py-1.5 text-left text-[14px] text-primary transition-colors hover:bg-accent disabled:opacity-50"
+                >
+                  {ex}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      <div className="mt-6 space-y-4">
         {ask.isPending && (
-          <Card className="p-4">
-            <div className="mb-3 flex items-center gap-2 text-[13px]">
-              <Sparkles className="size-4 animate-pulse text-primary" /> Analyzing “{ask.variables}”…
+          <Card className="p-5">
+            <div className="mb-3 flex items-center gap-2 text-[14px]">
+              <Sparkles className="size-4 animate-pulse text-primary" /> Looking into “{ask.variables}”
             </div>
             <LoadingRows rows={4} />
           </Card>
         )}
         {ask.isError && (
-          <Card className="border-destructive/40 p-4 text-[13px]">
-            <div className="font-medium text-destructive">The question couldn't be answered</div>
-            <div className="mt-1 text-xs text-muted-foreground">{errorMessage(ask.error)}</div>
-            <Button variant="outline" size="sm" className="mt-2" onClick={() => ask.variables && ask.mutate(ask.variables)}>
-              <RefreshCw /> Retry
+          <Card className="border-destructive/40 p-5 text-[14px]">
+            <div className="font-semibold text-destructive">That question couldn't be answered</div>
+            <div className="mt-1 text-[13.5px] text-muted-foreground">{errorMessage(ask.error)}</div>
+            <Button variant="outline" size="sm" className="mt-3" onClick={() => ask.variables && ask.mutate(ask.variables)}>
+              <RefreshCw /> Try again
             </Button>
           </Card>
         )}
@@ -356,39 +385,44 @@ export default function AIInsightsPage() {
       </div>
 
       <SectionTitle
+        description={
+          insightsQ.data?.generated_at
+            ? `Changes we spotted automatically. Checked ${fmtRelative(insightsQ.data.generated_at)}.`
+            : "Changes we spotted automatically in traffic, conversion, errors and speed."
+        }
         right={
           <Button variant="ghost" size="sm" onClick={() => insightsQ.refetch()} disabled={insightsQ.isFetching}>
-            <RefreshCw className={cn(insightsQ.isFetching && "animate-spin")} /> Refresh
+            <RefreshCw className={cn(insightsQ.isFetching && "animate-spin")} /> Check again
           </Button>
         }
       >
-        Automatic insights
+        What changed
       </SectionTitle>
-      {insightsQ.data?.generated_at && <p className="-mt-1 mb-2 text-[11px] text-muted-foreground">Generated {fmtRelative(insightsQ.data.generated_at)}</p>}
       {insightsQ.isPending ? (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Card key={i} className="p-4">
-              <LoadingRows rows={3} />
-            </Card>
-          ))}
-        </div>
+        <Card className="p-5">
+          <LoadingRows rows={4} />
+        </Card>
       ) : insightsQ.isError ? (
         <Card>
           <ErrorState error={insightsQ.error} onRetry={() => insightsQ.refetch()} />
         </Card>
       ) : insights.length === 0 ? (
         <Card>
-          <EmptyState icon={<Sparkles />} title="Nothing unusual detected" description="No anomalies were found in this period. Insights appear when traffic, conversion, errors or speed shift notably." />
+          <EmptyState
+            icon={<Sparkles />}
+            title="Nothing unusual in this period"
+            description="You'll see a note here when traffic, conversion, errors or page speed shift noticeably."
+          />
         </Card>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {insights.map((i) => (
-            <InsightCard key={i.id} i={i} />
-          ))}
-        </div>
+        <Card>
+          <ul className="divide-y">
+            {insights.map((i) => (
+              <InsightRow key={i.id} i={i} />
+            ))}
+          </ul>
+        </Card>
       )}
-      <div className="h-4" />
     </div>
   );
 }

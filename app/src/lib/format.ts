@@ -151,3 +151,55 @@ export function channelLabel(c: string | null | undefined): string {
 export function orUnknown(v: string | null | undefined): string {
   return v && v.trim() ? v : "Unknown";
 }
+
+/** Plain-language names for the tracker's built-in events; custom events keep their own name. */
+const EVENT_LABELS: Record<string, string> = {
+  $pageview: "Page view",
+  $pageleave: "Left page",
+  $click: "Click",
+  $rageclick: "Rage click",
+  $deadclick: "Dead click",
+  $quickback: "Quick back",
+  $mousemove: "Mouse movement",
+  $engagement: "Engagement",
+  $web_vitals: "Web vitals",
+  $performance: "Page load timing",
+  $resource_error: "Failed to load a file",
+  $exception: "JavaScript error",
+  $identify: "Identified visitor",
+  $form_start: "Started a form",
+  $form_submit: "Submitted a form",
+  $form_abandon: "Abandoned a form",
+};
+
+export function eventLabel(name: string | null | undefined): string {
+  if (!name) return DASH;
+  return EVENT_LABELS[name] ?? name;
+}
+
+export function isBuiltinEvent(name: string | null | undefined): boolean {
+  return !!name && name.startsWith("$");
+}
+
+/** "1 session" / "3 sessions". */
+export function plural(n: number | null | undefined, one: string, many = `${one}s`): string {
+  return `${fmtInt(n)} ${n === 1 ? one : many}`;
+}
+
+/** Short, stable, readable name for an anonymous visitor id ("Visitor 438b2"). Identified users show their id. */
+export function visitorLabel(visitorId: string | null | undefined, userId?: string | null): string {
+  if (userId) return userId;
+  if (!visitorId) return "Unknown visitor";
+  return `Visitor ${visitorId.replace(/[^a-z0-9]/gi, "").slice(0, 5)}`;
+}
+
+const regionNames = typeof Intl !== "undefined" && "DisplayNames" in Intl ? new Intl.DisplayNames(undefined, { type: "region" }) : null;
+
+export function countryName(code: string | null | undefined): string {
+  if (!code) return "Unknown";
+  try {
+    return regionNames?.of(code.toUpperCase()) ?? code;
+  } catch {
+    return code;
+  }
+}

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CalendarDays } from "lucide-react";
 import { analyticsApi } from "@/api/endpoints";
 import type { VitalKey, VitalSummary } from "@/api/types";
 import { useScopedQuery } from "@/hooks/useScopedQuery";
@@ -13,18 +14,18 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DASH, fmtInt, fmtMs, fmtPct, fmtRelative, orUnknown, pctValue, titleCase } from "@/lib/format";
 import { cn, isNum } from "@/lib/utils";
 
-export const VITALS: Record<VitalKey, { name: string; full: string; good: number; poor: number; unit: "ms" | "" }> = {
-  lcp: { name: "LCP", full: "Largest Contentful Paint", good: 2500, poor: 4000, unit: "ms" },
-  inp: { name: "INP", full: "Interaction to Next Paint", good: 200, poor: 500, unit: "ms" },
-  cls: { name: "CLS", full: "Cumulative Layout Shift", good: 0.1, poor: 0.25, unit: "" },
-  fcp: { name: "FCP", full: "First Contentful Paint", good: 1800, poor: 3000, unit: "ms" },
-  ttfb: { name: "TTFB", full: "Time to First Byte", good: 800, poor: 1800, unit: "ms" },
+export const VITALS: Record<VitalKey, { name: string; plain: string; explain: string; good: number; poor: number; unit: "ms" | "" }> = {
+  lcp: { name: "LCP", plain: "Loading speed", explain: "How long until the main content of the page shows", good: 2500, poor: 4000, unit: "ms" },
+  inp: { name: "INP", plain: "Responsiveness", explain: "Delay between a click or tap and the page reacting", good: 200, poor: 500, unit: "ms" },
+  cls: { name: "CLS", plain: "Visual stability", explain: "How much the layout jumps around while it loads (score, lower is better)", good: 0.1, poor: 0.25, unit: "" },
+  fcp: { name: "FCP", plain: "First paint", explain: "How long until anything at all appears", good: 1800, poor: 3000, unit: "ms" },
+  ttfb: { name: "TTFB", plain: "Server response", explain: "How long your server takes to start replying", good: 800, poor: 1800, unit: "ms" },
 };
 const ORDER: VitalKey[] = ["lcp", "inp", "cls", "fcp", "ttfb"];
 
 export function fmtVital(k: VitalKey, v: number | null | undefined) {
   if (!isNum(v)) return DASH;
-  return VITALS[k].unit === "ms" ? fmtMs(v) : v.toFixed(3);
+  return VITALS[k].unit === "ms" ? fmtMs(v) : v.toFixed(2);
 }
 
 export function rating(k: VitalKey, v: number | null | undefined): "good" | "needs" | "poor" | null {
@@ -34,58 +35,77 @@ export function rating(k: VitalKey, v: number | null | undefined): "good" | "nee
 }
 
 const RATING_STYLE = {
-  good: { text: "text-success", bg: "bg-success", label: "Good" },
-  needs: { text: "text-warning", bg: "bg-warning", label: "Needs improvement" },
-  poor: { text: "text-destructive", bg: "bg-destructive", label: "Poor" },
+  good: { text: "text-success", pill: "bg-success/12 text-success", label: "Good" },
+  needs: { text: "text-[color-mix(in_oklch,var(--warning)_80%,var(--foreground))]", pill: "bg-warning/15 text-[color-mix(in_oklch,var(--warning)_70%,var(--foreground))]", label: "Needs work" },
+  poor: { text: "text-destructive", pill: "bg-destructive/10 text-destructive", label: "Poor" },
 };
 
 function VitalValue({ k, v }: { k: VitalKey; v: number | null | undefined }) {
   const r = rating(k, v);
-  return <span className={cn("font-medium tabular", r && RATING_STYLE[r].text)}>{fmtVital(k, v)}</span>;
+  return (
+    <span className={cn("font-medium", r && RATING_STYLE[r].text)} title={r ? RATING_STYLE[r].label : undefined}>
+      {fmtVital(k, v)}
+    </span>
+  );
 }
 
-function VitalCard({ k, s, loading }: { k: VitalKey; s: VitalSummary | undefined; loading: boolean }) {
+/** Compact axis label: the chart axis is narrow. */
+function axisVital(k: VitalKey, v: number) {
+  if (VITALS[k].unit !== "ms") return v.toFixed(2);
+  return v >= 1000 ? `${(v / 1000).toFixed(1)}s` : `${Math.round(v)}ms`;
+}
+
+function thresholds(k: VitalKey) {
+  const t = VITALS[k];
+  return `Good up to ${fmtVital(k, t.good)}, poor above ${fmtVital(k, t.poor)}`;
+}
+
+/** One vital as a report row: what it means, the verdict, and how visits split across good / needs work / poor. */
+function VitalRow({ k, s, loading }: { k: VitalKey; s: VitalSummary | undefined; loading: boolean }) {
   const t = VITALS[k];
   const r = rating(k, s?.p75);
-  const thr = t.unit === "ms" ? `≤ ${fmtMs(t.good)} good · > ${fmtMs(t.poor)} poor` : `≤ ${t.good} good · > ${t.poor} poor`;
   const good = pctValue(s?.good_pct);
   const needs = pctValue(s?.needs_pct);
   const poor = pctValue(s?.poor_pct);
   const hasDist = good + needs + poor > 0;
   return (
-    <Card className="px-4 py-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs font-semibold" title={t.full}>
-          {t.name}
-        </span>
-        <span className="truncate text-[10px] text-muted-foreground">{t.full}</span>
-      </div>
-      {loading ? (
-        <Skeleton className="mt-2 h-7 w-20" />
-      ) : (
-        <div className="mt-1 flex items-baseline gap-2">
-          <span className={cn("text-[22px] font-semibold tracking-tight tabular", r && RATING_STYLE[r].text)}>{fmtVital(k, s?.p75)}</span>
-          <span className="text-[11px] text-muted-foreground">p75{r ? ` · ${RATING_STYLE[r].label}` : ""}</span>
+    <li className="grid gap-x-6 gap-y-2 px-5 py-4 md:grid-cols-[minmax(0,1.3fr)_minmax(140px,auto)_minmax(0,1fr)] md:items-center">
+      <div className="min-w-0">
+        <div className="text-[14.5px] font-semibold">
+          {t.plain} <span className="ml-1 text-[12px] font-normal text-muted-foreground">{t.name}</span>
         </div>
-      )}
-      <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${fmtPct(s?.good_pct)} good, ${fmtPct(s?.needs_pct)} needs improvement, ${fmtPct(s?.poor_pct)} poor`}>
-        {hasDist && (
+        <div className="text-[13px] text-muted-foreground">{t.explain}</div>
+      </div>
+      <div className="flex items-center gap-2.5">
+        {loading ? (
+          <Skeleton className="h-7 w-20" />
+        ) : (
           <>
-            <span className="bg-success" style={{ width: `${good}%` }} />
-            <span className="bg-warning" style={{ width: `${needs}%` }} />
-            <span className="bg-destructive" style={{ width: `${poor}%` }} />
+            <span className={cn("text-[22px] font-semibold", r ? RATING_STYLE[r].text : "text-muted-foreground")}>{fmtVital(k, s?.p75)}</span>
+            {r && <span className={cn("rounded-full px-2 py-0.5 text-[12px] font-medium", RATING_STYLE[r].pill)}>{RATING_STYLE[r].label}</span>}
           </>
         )}
       </div>
-      <div className="mt-1.5 flex justify-between text-[10px] text-muted-foreground tabular">
-        <span>
-          <span className="text-success">{fmtPct(s?.good_pct, 0)}</span> · <span className="text-warning">{fmtPct(s?.needs_pct, 0)}</span> ·{" "}
-          <span className="text-destructive">{fmtPct(s?.poor_pct, 0)}</span>
-        </span>
-        <span>{fmtInt(s?.samples)} samples</span>
+      <div className="min-w-0">
+        <div
+          className="flex h-2 overflow-hidden rounded-full bg-muted"
+          role="img"
+          aria-label={`${fmtPct(s?.good_pct, 0)} good, ${fmtPct(s?.needs_pct, 0)} needs work, ${fmtPct(s?.poor_pct, 0)} poor`}
+        >
+          {hasDist && (
+            <>
+              <span className="bg-success" style={{ width: `${good}%` }} />
+              <span className="bg-warning" style={{ width: `${needs}%` }} />
+              <span className="bg-destructive" style={{ width: `${poor}%` }} />
+            </>
+          )}
+        </div>
+        <div className="mt-1.5 flex flex-wrap justify-between gap-x-3 text-[12px] text-muted-foreground">
+          <span>{hasDist ? `${fmtPct(s?.good_pct, 0)} of visits good` : "No samples yet"}</span>
+          <span>{thresholds(k)}</span>
+        </div>
       </div>
-      <div className="mt-1 text-[10px] text-muted-foreground">{thr}</div>
-    </Card>
+    </li>
   );
 }
 
@@ -94,6 +114,7 @@ export default function PerformancePage() {
   const d = q.data;
   const [metric, setMetric] = useState<VitalKey>("lcp");
   const common = { loading: q.isPending };
+  const seriesDays = (d?.timeseries ?? []).filter((r) => isNum(r[metric])).length;
 
   if (q.isError && !d) {
     return (
@@ -108,24 +129,34 @@ export default function PerformancePage() {
 
   return (
     <div>
-      <PageHeader title="Performance" description="Core Web Vitals from real visitors (p75), JavaScript errors and failed resources." />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        {ORDER.map((k) => (
-          <VitalCard key={k} k={k} s={d?.vitals?.[k]} loading={q.isPending} />
-        ))}
-      </div>
-
-      <Card className="mt-4">
-        <CardHeader className="items-center">
+      <PageHeader title="Performance" description="How fast and stable your pages feel to real visitors, plus the errors they ran into." />
+      <Card>
+        <CardHeader>
           <div>
-            <CardTitle>{VITALS[metric].full} over time</CardTitle>
-            <CardDescription>p75 per bucket; dashed thresholds are the standard good / poor boundaries</CardDescription>
+            <CardTitle>Page experience</CardTitle>
+            <CardDescription>
+              Google's Core Web Vitals, measured in your visitors' browsers. Each number is what 3 out of 4 visits got or better.
+            </CardDescription>
+          </div>
+        </CardHeader>
+        <ul className="divide-y border-t">
+          {ORDER.map((k) => (
+            <VitalRow key={k} k={k} s={d?.vitals?.[k]} loading={q.isPending} />
+          ))}
+        </ul>
+      </Card>
+
+      <Card className="mt-4 min-w-0">
+        <CardHeader className="flex-wrap items-center">
+          <div>
+            <CardTitle>{VITALS[metric].plain} over time</CardTitle>
+            <CardDescription>{thresholds(metric)}</CardDescription>
           </div>
           <Tabs value={metric} onValueChange={(v) => setMetric(v as VitalKey)}>
             <TabsList>
               {ORDER.map((k) => (
-                <TabsTrigger key={k} value={k}>
-                  {VITALS[k].name}
+                <TabsTrigger key={k} value={k} title={VITALS[k].name}>
+                  {VITALS[k].plain}
                 </TabsTrigger>
               ))}
             </TabsList>
@@ -134,31 +165,30 @@ export default function PerformancePage() {
         <CardContent>
           {q.isPending ? (
             <LoadingChart />
-          ) : (d?.timeseries ?? []).length === 0 ? (
-            <EmptyState title="No web-vitals samples in this period" description="Performance capture may be disabled in project settings." />
+          ) : seriesDays === 0 ? (
+            <EmptyState title="No measurements of this kind in this period" description="Performance tracking may be turned off in site settings." />
+          ) : seriesDays < 2 ? (
+            <EmptyState
+              icon={<CalendarDays />}
+              title="A trend needs at least two days of measurements"
+              description={`So far there is one day, at ${fmtVital(metric, d?.vitals?.[metric]?.p75)}.`}
+            />
           ) : (
             <TimeseriesChart
               variant="line"
               toggle={false}
               data={(d?.timeseries ?? []) as unknown as Record<string, unknown>[]}
-              yFormat={(v) => fmtVital(metric, v)}
-              series={[{ key: metric, label: VITALS[metric].name, format: (v) => fmtVital(metric, v) }]}
+              yFormat={(v) => axisVital(metric, v)}
+              series={[{ key: metric, label: VITALS[metric].plain, format: (v) => fmtVital(metric, v) }]}
             />
           )}
-          <div className="mt-2 flex gap-4 text-[11px] text-muted-foreground">
-            <span>
-              <span className="text-success">Good</span> ≤ {fmtVital(metric, VITALS[metric].good)}
-            </span>
-            <span>
-              <span className="text-destructive">Poor</span> &gt; {fmtVital(metric, VITALS[metric].poor)}
-            </span>
-          </div>
         </CardContent>
       </Card>
 
       <DataTable
         className="mt-4"
-        title="Vitals by page"
+        title="By page"
+        description="Colour shows the verdict: green good, amber needs work, red poor"
         exportName="vitals-by-page"
         rows={d?.by_page}
         {...common}
@@ -166,19 +196,20 @@ export default function PerformancePage() {
         initialSort={{ key: "samples", dir: "desc" }}
         pageSize={15}
         columns={[
-          { key: "path", header: "Page", cell: (r) => <span className="font-mono text-xs">{r.path}</span> },
+          { key: "path", header: "Page", cell: (r) => <span className="font-medium">{r.path}</span> },
           ...ORDER.map((k) => ({
             key: k,
-            header: VITALS[k].name,
+            header: VITALS[k].plain,
+            csvHeader: VITALS[k].name,
             align: "right" as const,
             value: (r: { [key: string]: unknown }) => (r[k] as number | null | undefined) ?? null,
             cell: (r: { [key: string]: unknown }) => <VitalValue k={k} v={r[k] as number | null | undefined} />,
           })),
-          { key: "samples", header: "Samples", align: "right", cell: (r) => fmtInt(r.samples) },
+          { key: "samples", header: "Visits", align: "right", cell: (r) => fmtInt(r.samples) },
         ]}
       />
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid items-start gap-4 2xl:grid-cols-2 [&>*]:min-w-0">
         <DataTable
           title="By device"
           exportName="vitals-by-device"
@@ -192,15 +223,15 @@ export default function PerformancePage() {
               header: "Device",
               cell: (r) => (
                 <span className="inline-flex items-center gap-1.5">
-                  <DeviceIcon type={r.device_type} className="size-3.5 text-muted-foreground" />
+                  <DeviceIcon type={r.device_type} className="size-4 text-muted-foreground" />
                   {titleCase(orUnknown(r.device_type))}
                 </span>
               ),
             },
-            { key: "lcp", header: "LCP", align: "right", cell: (r) => <VitalValue k="lcp" v={r.lcp} /> },
-            { key: "inp", header: "INP", align: "right", cell: (r) => <VitalValue k="inp" v={r.inp} /> },
-            { key: "cls", header: "CLS", align: "right", cell: (r) => <VitalValue k="cls" v={r.cls} /> },
-            { key: "samples", header: "Samples", align: "right", cell: (r) => fmtInt(r.samples) },
+            { key: "lcp", header: "Loading", csvHeader: "LCP", align: "right", cell: (r) => <VitalValue k="lcp" v={r.lcp} /> },
+            { key: "inp", header: "Responsiveness", csvHeader: "INP", align: "right", cell: (r) => <VitalValue k="inp" v={r.inp} /> },
+            { key: "cls", header: "Stability", csvHeader: "CLS", align: "right", cell: (r) => <VitalValue k="cls" v={r.cls} /> },
+            { key: "samples", header: "Visits", align: "right", cell: (r) => fmtInt(r.samples) },
           ]}
         />
         <DataTable
@@ -212,10 +243,10 @@ export default function PerformancePage() {
           initialSort={{ key: "samples", dir: "desc" }}
           columns={[
             { key: "browser", header: "Browser", cell: (r) => orUnknown(r.browser) },
-            { key: "lcp", header: "LCP", align: "right", cell: (r) => <VitalValue k="lcp" v={r.lcp} /> },
-            { key: "inp", header: "INP", align: "right", cell: (r) => <VitalValue k="inp" v={r.inp} /> },
-            { key: "cls", header: "CLS", align: "right", cell: (r) => <VitalValue k="cls" v={r.cls} /> },
-            { key: "samples", header: "Samples", align: "right", cell: (r) => fmtInt(r.samples) },
+            { key: "lcp", header: "Loading", csvHeader: "LCP", align: "right", cell: (r) => <VitalValue k="lcp" v={r.lcp} /> },
+            { key: "inp", header: "Responsiveness", csvHeader: "INP", align: "right", cell: (r) => <VitalValue k="inp" v={r.inp} /> },
+            { key: "cls", header: "Stability", csvHeader: "CLS", align: "right", cell: (r) => <VitalValue k="cls" v={r.cls} /> },
+            { key: "samples", header: "Visits", align: "right", cell: (r) => fmtInt(r.samples) },
           ]}
         />
       </div>
@@ -230,7 +261,8 @@ export default function PerformancePage() {
         initialSort={{ key: "count", dir: "desc" }}
         pageSize={15}
         emptyTitle="No JavaScript errors"
-        emptyDescription="No uncaught exceptions were reported in this period."
+        description="Scripts that crashed in visitors' browsers"
+        emptyDescription="No script crashed in visitors' browsers in this period."
         columns={[
           {
             key: "message",
@@ -238,45 +270,47 @@ export default function PerformancePage() {
             value: (r) => (r.source ? `${r.message} (${r.source})` : r.message),
             cell: (r) => (
               <div className="max-w-[560px]">
-                <div className="line-clamp-2 font-mono text-[11px] text-destructive">{r.message}</div>
-                {r.source && <div className="truncate font-mono text-[10px] text-muted-foreground">{r.source}</div>}
+                <div className="line-clamp-2 font-mono text-[12.5px]">{r.message}</div>
+                {r.source && <div className="truncate text-[12px] text-muted-foreground">{r.source}</div>}
               </div>
             ),
           },
-          { key: "count", header: "Occurrences", align: "right", bar: true, cell: (r) => fmtInt(r.count) },
-          { key: "sessions", header: "Sessions", align: "right", cell: (r) => fmtInt(r.sessions) },
+          { key: "count", header: "Times", align: "right", bar: true, cell: (r) => fmtInt(r.count) },
+          { key: "sessions", header: "Visits affected", align: "right", cell: (r) => fmtInt(r.sessions) },
           { key: "last_seen", header: "Last seen", align: "right", value: (r) => String(r.last_seen ?? ""), cell: (r) => fmtRelative(r.last_seen) },
         ]}
       />
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid items-start gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <DataTable
-          title="Failed resources"
+          title="Files that failed to load"
+          description="Images, scripts and styles that returned an error"
           exportName="failed-resources"
           rows={d?.failed_resources}
           {...common}
           rowKey={(r, i) => `${r.url}-${i}`}
           initialSort={{ key: "count", dir: "desc" }}
-          emptyTitle="No failed resources"
+          emptyTitle="Every file loaded"
           columns={[
-            { key: "url", header: "URL", cell: (r) => <span className="line-clamp-1 max-w-[340px] break-all font-mono text-[11px]" title={r.url}>{r.url}</span> },
-            { key: "resource_type", header: "Type", cell: (r) => orUnknown(r.resource_type) },
-            { key: "count", header: "Count", align: "right", bar: true, cell: (r) => fmtInt(r.count) },
+            { key: "url", header: "File", cell: (r) => <span className="line-clamp-1 max-w-[340px] break-all text-[13px]" title={r.url}>{r.url}</span> },
+            { key: "resource_type", header: "Type", cell: (r) => titleCase(orUnknown(r.resource_type)) },
+            { key: "count", header: "Failures", align: "right", bar: true, cell: (r) => fmtInt(r.count) },
           ]}
         />
         <DataTable
-          title="Page load timing"
+          title="Load times"
+          description="Average time until each page finished loading"
           exportName="page-load"
           rows={d?.page_load}
           {...common}
           rowKey={(r) => r.path}
           initialSort={{ key: "samples", dir: "desc" }}
           columns={[
-            { key: "path", header: "Page", cell: (r) => <span className="font-mono text-xs">{r.path}</span> },
-            { key: "avg_load_ms", header: "Load", align: "right", cell: (r) => fmtMs(r.avg_load_ms) },
-            { key: "avg_dom_ready_ms", header: "DOM ready", align: "right", cell: (r) => fmtMs(r.avg_dom_ready_ms) },
-            { key: "avg_ttfb_ms", header: "TTFB", align: "right", cell: (r) => <VitalValue k="ttfb" v={r.avg_ttfb_ms} /> },
-            { key: "samples", header: "Samples", align: "right", cell: (r) => fmtInt(r.samples) },
+            { key: "path", header: "Page", cell: (r) => <span className="font-medium">{r.path}</span> },
+            { key: "avg_load_ms", header: "Fully loaded", align: "right", cell: (r) => fmtMs(r.avg_load_ms) },
+            { key: "avg_dom_ready_ms", header: "Usable", align: "right", cell: (r) => fmtMs(r.avg_dom_ready_ms) },
+            { key: "avg_ttfb_ms", header: "Server response", align: "right", cell: (r) => <VitalValue k="ttfb" v={r.avg_ttfb_ms} /> },
+            { key: "samples", header: "Visits", align: "right", cell: (r) => fmtInt(r.samples) },
           ]}
         />
       </div>

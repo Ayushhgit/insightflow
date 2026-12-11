@@ -33,10 +33,10 @@ export function SimpleBarChart({
     <div style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} layout={horizontal ? "vertical" : "horizontal"} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-          <CartesianGrid vertical={!!horizontal} horizontal={!horizontal} strokeDasharray="3 3" />
+          <CartesianGrid vertical={!!horizontal} horizontal={!horizontal} />
           {horizontal ? (
             <>
-              <XAxis type="number" tickFormatter={(v: number) => yFormat(v)} tickLine={false} axisLine={false} />
+              <XAxis type="number" allowDecimals={false} tickFormatter={(v: number) => yFormat(v)} tickLine={false} axisLine={false} />
               <YAxis
                 type="category"
                 dataKey={xKey}
@@ -55,7 +55,7 @@ export function SimpleBarChart({
                 tickMargin={6}
                 tickFormatter={(v: string) => (xFormat ? xFormat(String(v)) : String(v))}
               />
-              <YAxis tickFormatter={(v: number) => yFormat(v)} tickLine={false} axisLine={false} width={44} />
+              <YAxis allowDecimals={false} tickFormatter={(v: number) => yFormat(v)} tickLine={false} axisLine={false} width={40} />
             </>
           )}
           <Tooltip

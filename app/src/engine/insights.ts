@@ -5,7 +5,7 @@
 import type { Insight, InsightSeverity, InsightsResponse } from "@/api/types";
 import type { Analysis } from "./analysis";
 import { bounced } from "./ctx";
-import { iso, pct, round } from "./util";
+import { iso, pct, round, count } from "./util";
 
 const MIN_SESSIONS = 10;
 
@@ -97,7 +97,7 @@ export async function generateInsights(a: Analysis): Promise<InsightsResponse> {
         "frustration",
         "warning",
         `${share}% of sessions contain rage clicks`,
-        `${fr.rage_clicks} rage clicks across ${fr.sessions_with_rage} sessions.` + (top ? ` Most affected element: ${top.selector} on ${top.path}.` : ""),
+        `${count(fr.rage_clicks, "rage click")} across ${count(fr.sessions_with_rage, "session")}.` + (top ? ` Most affected: ${top.text ? `“${top.text}”` : top.selector} on ${top.path === "/" ? "the home page" : top.path}.` : ""),
         "rage_session_pct",
         share,
         null,

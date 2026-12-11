@@ -18,10 +18,10 @@ export default function LoginPage() {
   return (
     <AuthLayout
       title="Sign in"
-      subtitle="Welcome back to InsightFlow."
+      subtitle="Welcome back. See what happened on your site."
       footer={
         <>
-          New here?{" "}
+          No account yet?{" "}
           <Link to={`/register${location.search}`} className="font-medium text-primary hover:underline">
             Create an account
           </Link>

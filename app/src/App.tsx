@@ -56,7 +56,7 @@ export default function App() {
           <TooltipProvider delayDuration={250}>
             <BrowserRouter>
               <RootBoundary>
-                <Suspense fallback={<FullPageLoader label="Loading…" />}>
+                <Suspense fallback={<FullPageLoader />}>
                   <Routes>
                     <Route element={<PublicOnly />}>
                       <Route path="/login" element={<LoginPage />} />

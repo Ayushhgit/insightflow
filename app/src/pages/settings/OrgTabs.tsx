@@ -37,7 +37,7 @@ const ROLE_OPTIONS: { value: Role; label: string }[] = [
 ];
 const ROLE_HINT: Record<Role, string> = {
   owner: "Everything, including billing and deleting the organization",
-  admin: "Manage projects, settings and members",
+  admin: "Manage sites, settings and members",
   member: "Create reports, funnels and dashboards",
   viewer: "Read-only access",
 };
@@ -101,9 +101,9 @@ export function TeamTab() {
               cell: (m) => (
                 <div>
                   <div className="text-[13px] font-medium">
-                    {m.name} {m.user_id === me.user.id && <span className="text-xs font-normal text-muted-foreground">(you)</span>}
+                    {m.name} {m.user_id === me.user.id && <span className="text-[13px] font-normal text-muted-foreground">(you)</span>}
                   </div>
-                  <div className="text-xs text-muted-foreground">{m.email}</div>
+                  <div className="text-[13px] text-muted-foreground">{m.email}</div>
                 </div>
               ),
             },
@@ -114,7 +114,7 @@ export function TeamTab() {
                 canManage ? (
                   <SimpleSelect<Role>
                     ariaLabel={`Role for ${m.email}`}
-                    className="h-7 w-28 text-xs"
+                    className="h-8 w-28 text-[13px]"
                     value={m.role}
                     onValueChange={(r) => changeRole.mutate({ userId: m.user_id, r })}
                     disabled={changeRole.isPending || (m.role === "owner" && orgRole !== "owner")}
@@ -140,7 +140,7 @@ export function TeamTab() {
                     <AlertDialogContent>
                       <AlertDialogHeader>
                         <AlertDialogTitle>Remove {m.name || m.email}?</AlertDialogTitle>
-                        <AlertDialogDescription>They lose access to every project in {org.name}.</AlertDialogDescription>
+                        <AlertDialogDescription>They lose access to every site in {org.name}.</AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -194,7 +194,7 @@ export function TeamTab() {
         </CardHeader>
         <CardContent>
           {!canManage ? (
-            <p className="text-xs text-muted-foreground">Only admins and owners can invite members.</p>
+            <p className="text-[13px] text-muted-foreground">Only admins and owners can invite members.</p>
           ) : (
             <form
               className="space-y-3"
@@ -205,18 +205,18 @@ export function TeamTab() {
             >
               <FormError message={invite.isError ? errorMessage(invite.error) : null} />
               {invite.isSuccess && (
-                <p className="flex items-center gap-1.5 text-xs text-success">
+                <p className="flex items-center gap-1.5 text-[13px] text-success">
                   <Check className="size-3.5" /> {invite.data?.status === "added" ? "Member added." : "Invitation created."}
                 </p>
               )}
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <Label htmlFor="inv-email">Email</Label>
                 <Input id="inv-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <Label>Role</Label>
                 <SimpleSelect<Role> ariaLabel="Role" value={role} onValueChange={setRole} options={ROLE_OPTIONS.filter((o) => o.value !== "owner" || orgRole === "owner")} />
-                <p className="text-[11px] text-muted-foreground">{ROLE_HINT[role]}</p>
+                <p className="text-[12.5px] text-muted-foreground">{ROLE_HINT[role]}</p>
               </div>
               <Button type="submit" className="w-full" loading={invite.isPending} disabled={!email.trim()}>
                 <UserPlus /> Send invite
@@ -270,7 +270,7 @@ export function OrganizationTab() {
         <CardHeader>
           <div>
             <CardTitle>Create organization</CardTitle>
-            <CardDescription>You'll be its owner. Projects and billing are per organization.</CardDescription>
+            <CardDescription>You'll be its owner. Each organization has its own sites, team and billing.</CardDescription>
           </div>
         </CardHeader>
         <CardContent>
@@ -282,7 +282,7 @@ export function OrganizationTab() {
             }}
           >
             <FormError message={create.isError ? errorMessage(create.error) : null} />
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <Label htmlFor="org-new">Name</Label>
               <Input id="org-new" value={name} onChange={(e) => setName(e.target.value)} placeholder="Acme Inc." />
             </div>
@@ -331,7 +331,7 @@ export function AccountTab() {
             }}
           >
             <FormError message={saveName.isError ? errorMessage(saveName.error) : null} />
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <Label htmlFor="acc-name">Name</Label>
               <Input id="acc-name" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
@@ -339,7 +339,7 @@ export function AccountTab() {
               <Button type="submit" loading={saveName.isPending} disabled={!name.trim() || name.trim() === me?.user.name}>
                 Save name
               </Button>
-              {saveName.isSuccess && <span className="text-xs text-success">Saved</span>}
+              {saveName.isSuccess && <span className="text-[13px] text-success">Saved</span>}
             </div>
           </form>
         </CardContent>
@@ -357,15 +357,15 @@ export function AccountTab() {
             }}
           >
             <FormError message={savePw.isError ? errorMessage(savePw.error) : pwError} />
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <Label htmlFor="acc-cur">Current password</Label>
               <Input id="acc-cur" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <Label htmlFor="acc-new">New password</Label>
               <Input id="acc-new" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <Label htmlFor="acc-new2">Confirm new password</Label>
               <Input id="acc-new2" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
             </div>
@@ -373,7 +373,7 @@ export function AccountTab() {
               <Button type="submit" loading={savePw.isPending} disabled={!current || !pw || pw !== pw2 || !!pwError}>
                 Update password
               </Button>
-              {savePw.isSuccess && <span className="text-xs text-success">Password updated</span>}
+              {savePw.isSuccess && <span className="text-[13px] text-success">Password updated</span>}
             </div>
           </form>
         </CardContent>
@@ -419,16 +419,16 @@ export function BillingTab() {
             </CardTitle>
             <CardDescription>
               Status: {titleCase(sub.status)}
-              {sub.current_period_end ? ` · current period ends ${fmtDate(sub.current_period_end)}` : ""}
+              {sub.current_period_end ? `, renews ${fmtDate(sub.current_period_end)}` : ""}
             </CardDescription>
           </div>
           <Badge variant={sub.status === "active" ? "success" : "secondary"}>{titleCase(sub.status)}</Badge>
         </CardHeader>
         <CardContent>
-          <div className="flex items-baseline justify-between text-xs">
-            <span className="text-muted-foreground">Events this month</span>
+          <div className="flex items-baseline justify-between text-[13px]">
+            <span className="text-muted-foreground">Events recorded this month</span>
             <span className="font-medium tabular">
-              {fmtInt(used)} {quota ? `/ ${fmtInt(quota)}` : "(no quota)"}
+              {fmtInt(used)} {quota ? `of ${fmtInt(quota)}` : "(no limit)"}
             </span>
           </div>
           <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
@@ -439,9 +439,9 @@ export function BillingTab() {
 
       {providerMissing && (
         <div className="rounded-md border border-dashed px-4 py-3 text-[13px]">
-          <div className="font-medium">Billing provider not configured</div>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            This InsightFlow instance has no payment provider connected, so plans can't be changed from the dashboard. Plan changes must be made by the instance operator.
+          <div className="font-medium">Plan changes aren't available here</div>
+          <p className="mt-0.5 text-[13px] text-muted-foreground">
+            No payment provider is connected to this InsightFlow installation. Whoever runs it can change your plan.
           </p>
         </div>
       )}
@@ -455,8 +455,8 @@ export function BillingTab() {
                 <span className="text-[15px] font-semibold">{p.name}</span>
                 {current && <Badge>Current</Badge>}
               </div>
-              <p className="mt-1 text-xs text-muted-foreground">{p.blurb}</p>
-              <ul className="mt-3 flex-1 space-y-1.5 text-xs">
+              <p className="mt-1 text-[13px] text-muted-foreground">{p.blurb}</p>
+              <ul className="mt-3 flex-1 space-y-1.5 text-[13px]">
                 {p.features.map((f) => (
                   <li key={f} className="flex items-start gap-1.5">
                     <Check className="mt-0.5 size-3.5 text-primary" /> {f}
@@ -464,18 +464,18 @@ export function BillingTab() {
                 ))}
               </ul>
               <Button className="mt-4" variant={current ? "secondary" : "outline"} disabled title={providerMissing ? "Billing provider not configured" : "Checkout isn't available in this API version"}>
-                {current ? "Current plan" : providerMissing ? "Billing provider not configured" : "Checkout unavailable"}
+                {current ? "Your plan" : "Not available here"}
               </Button>
             </Card>
           );
         })}
       </div>
       {!providerMissing && (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-[13px] text-muted-foreground">
           Billing is handled by {titleCase(sub.billing_provider ?? "")}. The API does not expose a checkout or portal endpoint, so changes can't be started from here.
         </p>
       )}
-      {!hasRole(orgRole, "owner") && <p className="text-xs text-muted-foreground">Only organization owners manage billing.</p>}
+      {!hasRole(orgRole, "owner") && <p className="text-[13px] text-muted-foreground">Only organization owners manage billing.</p>}
     </div>
   );
 }

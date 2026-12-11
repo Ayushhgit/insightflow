@@ -23,26 +23,26 @@ type Step = "org" | "project" | "install";
 function Stepper({ step }: { step: Step }) {
   const steps: { id: Step; label: string; icon: typeof Building2 }[] = [
     { id: "org", label: "Organization", icon: Building2 },
-    { id: "project", label: "Project", icon: FolderPlus },
-    { id: "install", label: "Install", icon: Code2 },
+    { id: "project", label: "Your site", icon: FolderPlus },
+    { id: "install", label: "Install snippet", icon: Code2 },
   ];
   const idx = steps.findIndex((s) => s.id === step);
   return (
-    <ol className="mb-6 flex items-center gap-2" aria-label="Onboarding progress">
+    <ol className="mb-8 flex items-center gap-3" aria-label="Setup progress">
       {steps.map((s, i) => (
         <li key={s.id} className="flex flex-1 items-center gap-2">
           <span
             className={cn(
-              "flex size-6 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold",
+              "flex size-7 shrink-0 items-center justify-center rounded-full border text-[13px] font-semibold",
               i < idx && "border-primary bg-primary text-primary-foreground",
               i === idx && "border-primary text-primary",
               i > idx && "text-muted-foreground",
             )}
             aria-current={i === idx ? "step" : undefined}
           >
-            {i < idx ? <CheckCircle2 className="size-3.5" /> : i + 1}
+            {i < idx ? <CheckCircle2 className="size-4" /> : i + 1}
           </span>
-          <span className={cn("text-xs font-medium", i > idx && "text-muted-foreground")}>{s.label}</span>
+          <span className={cn("whitespace-nowrap text-[13.5px] font-medium", i > idx && "text-muted-foreground")}>{s.label}</span>
           {i < steps.length - 1 && <span className="h-px flex-1 bg-border" />}
         </li>
       ))}
@@ -94,8 +94,8 @@ export default function OnboardingPage() {
   const canCreateProject = hasRole(role, "admin");
 
   return (
-    <div className="min-h-screen bg-sidebar">
-      <div className="mx-auto max-w-2xl px-4 py-10">
+    <div className="min-h-screen bg-background">
+      <div className="mx-auto max-w-2xl px-4 py-10 sm:py-14">
         <div className="mb-8 flex items-center justify-between">
           <Logo />
           {organizations.length > 0 && (
@@ -109,8 +109,8 @@ export default function OnboardingPage() {
         {step === "org" && (
           <Card>
             <CardHeader className="flex-col items-start">
-              <CardTitle className="text-base">Create an organization</CardTitle>
-              <CardDescription>Organizations hold projects, team members and billing.</CardDescription>
+              <CardTitle className="text-[20px]">Name your organization</CardTitle>
+              <CardDescription className="text-[14px]">Usually your company or team. It holds your sites, teammates and billing.</CardDescription>
             </CardHeader>
             <CardContent>
               <form
@@ -145,8 +145,8 @@ export default function OnboardingPage() {
         {step === "project" && (
           <Card>
             <CardHeader className="flex-col items-start">
-              <CardTitle className="text-base">Add a website</CardTitle>
-              <CardDescription>Each project tracks one website and gets its own public tracking key.</CardDescription>
+              <CardTitle className="text-[20px]">Which website do you want to track?</CardTitle>
+              <CardDescription className="text-[14px]">Add one site now. You can add more later from the site switcher.</CardDescription>
             </CardHeader>
             <CardContent>
               <form
@@ -172,15 +172,15 @@ export default function OnboardingPage() {
                     </Button>
                   </div>
                   {!canCreateProject && orgId && (
-                    <p className="text-[11px] text-warning">
-                      Your role in this organization is “{role}”. Creating projects requires admin or owner.
+                    <p className="text-[13px] text-[color-mix(in_oklch,var(--warning)_70%,var(--foreground))]">
+                      You're a {role} in this organization. Ask an admin or owner to add sites, or create your own organization.
                     </p>
                   )}
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <Label htmlFor="p-name">Project name</Label>
-                    <Input id="p-name" required placeholder="Marketing site" value={projectName} onChange={(e) => setProjectName(e.target.value)} />
+                    <Label htmlFor="p-name">Site name</Label>
+                    <Input id="p-name" required placeholder="My shop" value={projectName} onChange={(e) => setProjectName(e.target.value)} />
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="p-domain">Domain</Label>
@@ -193,7 +193,7 @@ export default function OnboardingPage() {
                     loading={createProject.isPending}
                     disabled={!projectName.trim() || !domain.trim() || !orgId || !canCreateProject}
                   >
-                    Create project <ArrowRight />
+                    Add site <ArrowRight />
                   </Button>
                 </div>
               </form>
@@ -226,16 +226,17 @@ export function InstallStep({ projectId, onDone }: { projectId: string; onDone?:
     <div className="space-y-4">
       <Card>
         <CardHeader className="flex-col items-start">
-          <CardTitle className="text-base">Install the tracker on {p.domain}</CardTitle>
-          <CardDescription>
-            Paste the script tag into the <code className="font-mono">&lt;head&gt;</code> of every page, or use the npm package in your app bundle.
+          <CardTitle className="text-[17px]">Add the snippet to {p.domain}</CardTitle>
+          <CardDescription className="text-[14px]">
+            Paste this into the <code className="font-mono">&lt;head&gt;</code> of every page. If your site is built with a JavaScript bundler, use the npm
+            version instead.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <CodeBlock label="HTML snippet" code={p.snippet} />
+          <CodeBlock label="HTML" code={p.snippet} />
           <CodeBlock label="npm" code={p.npm_snippet} />
-          <p className="text-xs text-muted-foreground">
-            Public key: <code className="font-mono">{p.public_key}</code> — safe to embed in pages.
+          <p className="text-[13px] text-muted-foreground">
+            The key in the snippet (<code className="font-mono">{p.public_key}</code>) is public and safe to put in your pages.
           </p>
         </CardContent>
       </Card>
@@ -243,12 +244,12 @@ export function InstallStep({ projectId, onDone }: { projectId: string; onDone?:
       <Card>
         <CardHeader className="items-center">
           <div>
-            <CardTitle className="text-base">Verify installation</CardTitle>
-            <CardDescription>Open your site in a browser after installing; we check for incoming events every 3 seconds.</CardDescription>
+            <CardTitle className="text-[17px]">Check it works</CardTitle>
+            <CardDescription className="text-[14px]">After installing, open your site in a browser. We'll watch for the first visit.</CardDescription>
           </div>
           {!polling ? (
             <Button onClick={() => setPolling(true)}>
-              <Radio /> Verify installation
+              <Radio /> Start checking
             </Button>
           ) : (
             <Button variant="outline" size="sm" onClick={() => statusQ.refetch()} disabled={statusQ.isFetching}>
@@ -258,30 +259,30 @@ export function InstallStep({ projectId, onDone }: { projectId: string; onDone?:
         </CardHeader>
         <CardContent>
           {!polling ? (
-            <p className="text-xs text-muted-foreground">Not checking yet.</p>
+            <p className="text-[13.5px] text-muted-foreground">Press “Start checking” once the snippet is on your site.</p>
           ) : statusQ.isError && !status ? (
             <ErrorState error={statusQ.error} onRetry={() => statusQ.refetch()} compact />
           ) : !status ? (
             <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" /> Checking…
+              <Loader2 className="size-4 animate-spin" /> Checking
             </div>
           ) : status.installed ? (
             <div className="space-y-3">
               <div className="flex items-center gap-2 text-[13px] font-medium text-success">
-                <CheckCircle2 className="size-4" /> Events are arriving — you're live.
+                <CheckCircle2 className="size-4" /> It works. Visits are arriving.
               </div>
-              <dl className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+              <dl className="grid grid-cols-1 gap-2 text-[13px] sm:grid-cols-3">
                 <div className="rounded-md border p-2">
                   <dt className="text-muted-foreground">Events received</dt>
-                  <dd className="text-sm font-semibold tabular">{fmtInt(status.events_received)}</dd>
+                  <dd className="text-[15px] font-semibold">{fmtInt(status.events_received)}</dd>
                 </div>
                 <div className="rounded-md border p-2">
                   <dt className="text-muted-foreground">Last event</dt>
-                  <dd className="text-sm font-semibold">{fmtRelative(status.last_event_at)}</dd>
+                  <dd className="text-[15px] font-semibold">{fmtRelative(status.last_event_at)}</dd>
                 </div>
                 <div className="rounded-md border p-2">
-                  <dt className="text-muted-foreground">Last URL</dt>
-                  <dd className="truncate text-sm font-semibold" title={status.last_url ?? undefined}>
+                  <dt className="text-muted-foreground">Last page</dt>
+                  <dd className="truncate text-[15px] font-semibold" title={status.last_url ?? undefined}>
                     {status.last_url ?? "—"}
                   </dd>
                 </div>
@@ -299,14 +300,15 @@ export function InstallStep({ projectId, onDone }: { projectId: string; onDone?:
                 <span className="relative inline-flex size-2.5 rounded-full bg-warning" />
               </span>
               <span>
-                Waiting for the first event… <span className="text-muted-foreground">({fmtInt(status.events_received)} received so far)</span>
+                Waiting for the first visit. <span className="text-muted-foreground">{fmtInt(status.events_received)} events so far.</span>
               </span>
             </div>
           )}
         </CardContent>
       </Card>
       {onDone && (
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <span className="text-[13px] text-muted-foreground">The snippet stays in Settings, under Site.</span>
           <Button variant="ghost" onClick={onDone}>
             Skip for now
           </Button>

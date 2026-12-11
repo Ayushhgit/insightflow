@@ -125,7 +125,7 @@ export function DataTable<T>({
   const body = (
     <>
       {loading && !hasData ? (
-        <div className="px-4 pb-3">
+        <div className="px-5 pb-4">
           <LoadingRows rows={6} />
         </div>
       ) : error && !hasData ? (
@@ -143,14 +143,14 @@ export function DataTable<T>({
                   return (
                     <TableHead
                       key={c.key}
-                      className={cn(c.align === "right" && "text-right", c.className)}
+                      className={cn("group/th", c.align === "right" && "text-right", c.className)}
                       aria-sort={active ? (sort!.dir === "asc" ? "ascending" : "descending") : undefined}
                     >
                       {sortable ? (
                         <button
                           type="button"
                           className={cn(
-                            "inline-flex cursor-pointer items-center gap-1 uppercase hover:text-foreground",
+                            "inline-flex cursor-pointer items-center gap-1 hover:text-foreground",
                             c.align === "right" && "flex-row-reverse",
                           )}
                           onClick={() =>
@@ -169,7 +169,7 @@ export function DataTable<T>({
                               <ArrowDown className="size-3" />
                             )
                           ) : (
-                            <ChevronsUpDown className="size-3 opacity-40" />
+                            <ChevronsUpDown className="size-3 opacity-0 group-hover/th:opacity-40" />
                           )}
                         </button>
                       ) : (
@@ -209,16 +209,18 @@ export function DataTable<T>({
                       return (
                         <TableCell
                           key={c.key}
-                          className={cn(c.align === "right" && "text-right tabular", c.bar && "relative", c.className)}
+                          className={cn(c.align === "right" && "text-right", c.className)}
                         >
-                          {c.bar && max > 0 && (
-                            <span
-                              aria-hidden
-                              className="absolute inset-y-1 left-0 rounded-r-sm bg-primary/10"
-                              style={{ width: `${(v / max) * 100}%` }}
-                            />
+                          {c.bar && max > 0 ? (
+                            <span className={cn("flex items-center gap-3", c.align === "right" && "justify-end")}>
+                              <span aria-hidden className="hidden h-1 w-20 shrink-0 overflow-hidden rounded-full bg-muted sm:block">
+                                <span className="block h-full rounded-full bg-primary/70" style={{ width: `${Math.max(3, (v / max) * 100)}%` }} />
+                              </span>
+                              <span className="min-w-8">{content}</span>
+                            </span>
+                          ) : (
+                            content
                           )}
-                          <span className={cn(c.bar && "relative")}>{content}</span>
                         </TableCell>
                       );
                     })}
@@ -241,7 +243,7 @@ export function DataTable<T>({
 
   const exportBtn = exportName ? (
     <Button variant="ghost" size="sm" onClick={exportCsv} disabled={!hasData} title="Export loaded rows as CSV">
-      <Download /> CSV
+      <Download /> Export
     </Button>
   ) : null;
 

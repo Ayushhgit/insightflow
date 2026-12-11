@@ -192,20 +192,20 @@ export function HeatmapView({
   const noSnapshot = !snapshot || !!snapshotError;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {noSnapshot && (
-        <div className="flex items-start gap-2 rounded-md border border-dashed bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-          <ImageOff className="mt-0.5 size-3.5 shrink-0" />
+        <div className="flex items-start gap-2 rounded-md bg-muted px-3 py-2.5 text-[13px] text-muted-foreground">
+          <ImageOff className="mt-0.5 size-4 shrink-0" />
           <span>
-            {snapshotError ? `Snapshot couldn't be rendered (${snapshotError}). ` : "No page snapshot has been recorded for this page/device yet. "}
-            Showing positions on a neutral canvas {docW}px wide; enable session replay so a snapshot can be captured.
+            {snapshotError ? `The page picture couldn't be drawn (${snapshotError}). ` : "We don't have a picture of this page on this device yet, so activity is drawn on a blank grid. "}
+            Turn on session replay and a picture is captured on the next visit.
           </span>
         </div>
       )}
       <div ref={outerRef} className="w-full">
         {containerW > 0 && (
           <div
-            className="relative overflow-hidden rounded-md border bg-card"
+            className="relative overflow-hidden rounded-md border bg-white"
             style={{
               width: containerW,
               height: cssH,
@@ -220,7 +220,7 @@ export function HeatmapView({
               className="if-replay if-static pointer-events-none absolute left-0 top-0 origin-top-left"
               style={{ transform: `scale(${scale})`, width: docW, height: docH, display: snapshot ? "block" : "none" }}
             />
-            {!noSnapshot && <div className="pointer-events-none absolute inset-0 bg-black/25" />}
+            {!noSnapshot && <div className="pointer-events-none absolute inset-0 bg-black/20" />}
             <canvas
               ref={canvasRef}
               className="pointer-events-none absolute left-0 top-0"
@@ -231,7 +231,7 @@ export function HeatmapView({
             {mode === "scroll" &&
               bands.map((b) => {
                 const t = pctValue(b.reached) / 100;
-                const showLabel = b.height >= 16 || b.depth % 10 === 0;
+                const showLabel = b.depth > 0 && b.depth % 10 === 0 && b.height >= 14;
                 return (
                   <div
                     key={b.depth}
@@ -239,8 +239,8 @@ export function HeatmapView({
                     style={{ top: b.top, height: b.height, background: heatColor(t, 0.42) }}
                   >
                     {showLabel && (
-                      <span className="absolute left-2 top-0.5 rounded bg-black/70 px-1.5 py-px font-mono text-[10px] text-white">
-                        {b.depth}% depth · {fmtPct(b.reached, 0)} reached
+                      <span className="absolute left-2 top-0.5 rounded bg-black/75 px-1.5 py-px text-[11.5px] text-white tabular">
+                        {fmtPct(b.reached, 0)} of visitors got this far
                       </span>
                     )}
                   </div>
@@ -248,7 +248,7 @@ export function HeatmapView({
               })}
             {foldY !== null && foldY < cssH && (
               <div className="pointer-events-none absolute inset-x-0 border-t-2 border-dashed border-white" style={{ top: foldY }}>
-                <span className="absolute right-2 -translate-y-full rounded bg-black/80 px-1.5 py-px text-[10px] font-medium text-white">
+                <span className="absolute right-2 -translate-y-full rounded bg-black/80 px-1.5 py-px text-[11.5px] font-medium text-white">
                   Average fold
                 </span>
               </div>
@@ -256,12 +256,12 @@ export function HeatmapView({
           </div>
         )}
       </div>
-      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-        <span>{mode === "scroll" ? "Fewer visitors" : "Low"}</span>
-        <span className="h-2 w-32 rounded-full" style={{ background: HEAT_GRADIENT_CSS }} />
-        <span>{mode === "scroll" ? "More visitors" : "High"}</span>
-        <span className="ml-auto font-mono">
-          {docW}×{Math.round(docH)} · {Math.round(scale * 100)}%
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-muted-foreground">
+        <span>{mode === "scroll" ? "Fewer visitors" : "Less activity"}</span>
+        <span className="h-2 w-24 rounded-full sm:w-32" style={{ background: HEAT_GRADIENT_CSS }} />
+        <span>{mode === "scroll" ? "More visitors" : "More activity"}</span>
+        <span className="ml-auto hidden tabular sm:inline" title="Page size the heatmap is drawn at">
+          {docW} px wide
         </span>
       </div>
     </div>

@@ -101,6 +101,7 @@ export function overview(ctx: Ctx, prev: Ctx | null): OverviewResponse {
     interval: ctx.interval,
     metrics,
     timeseries: timeseries(ctx),
+    previous_timeseries: prev ? timeseries(prev) : [],
     sources,
     devices,
     top_pages: pageStats(ctx.sessions)

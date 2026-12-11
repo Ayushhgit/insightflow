@@ -1,21 +1,21 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Target, Trash2, X } from "lucide-react";
 import { analyticsApi, projectApi } from "@/api/endpoints";
 import { errorMessage } from "@/api/client";
-import type { EventDefinition } from "@/api/types";
+import type { EventDefinition, EventListRow } from "@/api/types";
 import { useScopedQuery } from "@/hooks/useScopedQuery";
 import { hasRole, useProject, useWorkspace } from "@/hooks/useWorkspace";
 import { PageHeader } from "@/components/common/PageHeader";
 import { DataTable } from "@/components/common/DataTable";
 import { BarList } from "@/components/common/BarList";
-import { KpiCard } from "@/components/common/KpiCard";
+import { KpiStrip } from "@/components/common/KpiCard";
 import { EmptyState, ErrorState, LoadingChart, LoadingRows } from "@/components/common/StateViews";
 import { TimeseriesChart } from "@/components/charts/TimeseriesChart";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -33,7 +33,36 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { FormError } from "./auth/AuthLayout";
-import { fmtCompact, fmtDateTime, fmtInt, fmtRelative } from "@/lib/format";
+import { eventLabel, fmtCompact, fmtDateTime, fmtInt, fmtRelative, isBuiltinEvent, titleCase, visitorLabel } from "@/lib/format";
+
+/** Friendly name: built-ins get their plain-language label, custom names become sentences. */
+function eventName(e: string) {
+  if (isBuiltinEvent(e)) return eventLabel(e);
+  const s = e.replace(/[_-]+/g, " ").trim();
+  return s ? s[0].toUpperCase() + s.slice(1) : e;
+}
+
+function propValue(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "(empty)";
+  if (typeof v === "object") return Array.isArray(v) ? v.map(propValue).join(", ") : Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k}: ${propValue(x)}`).join(", ");
+  return String(v);
+}
+
+/** Event properties as readable key/value pairs instead of JSON. */
+function PropList({ props, max = 4 }: { props: Record<string, unknown> | null; max?: number }) {
+  const entries = Object.entries(props ?? {});
+  if (!entries.length) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-[13px]">
+      {entries.slice(0, max).map(([k, v]) => (
+        <span key={k} className="max-w-64 truncate">
+          <span className="text-muted-foreground">{titleCase(k)}</span> {propValue(v)}
+        </span>
+      ))}
+      {entries.length > max && <span className="text-muted-foreground">+{entries.length - max} more</span>}
+    </span>
+  );
+}
 
 function EventDetail({ event, onClose }: { event: string; onClose: () => void }) {
   const { href } = useWorkspace();
@@ -43,105 +72,119 @@ function EventDetail({ event, onClose }: { event: string; onClose: () => void })
   const props = d?.properties ?? [];
   const activeKey = propKey ?? props[0]?.key ?? null;
   const activeProp = props.find((p) => p.key === activeKey);
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [event]);
 
   return (
-    <Card className="mt-4">
-      <CardHeader className="items-center">
+    <section ref={ref} className="mb-10 scroll-mt-6 rounded-lg bg-accent/40 p-4 ring-1 ring-primary/25 sm:p-5">
+      <div className="mb-4 flex items-start justify-between gap-3">
         <div>
-          <CardTitle className="font-mono">{event}</CardTitle>
-          <CardDescription>Event detail for the selected period</CardDescription>
+          <h2 className="text-[19px] font-semibold leading-snug">{eventName(event)}</h2>
+          <p className="text-[13.5px] text-muted-foreground">
+            {isBuiltinEvent(event) ? "Tracked automatically" : <>Sent by your site as <code className="font-mono text-[12.5px]">{event}</code></>}
+          </p>
         </div>
-        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close event detail">
+        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close event details">
           <X />
         </Button>
-      </CardHeader>
-      <CardContent>
-        {q.isError && !d ? (
+      </div>
+      {q.isError && !d ? (
+        <Card>
           <ErrorState error={q.error} onRetry={() => q.refetch()} compact />
-        ) : (
-          <>
-            <div className="grid grid-cols-2 gap-3 md:w-1/2">
-              <KpiCard label="Total occurrences" loading={q.isPending} value={fmtInt(d?.total)} />
-              <KpiCard label="Unique visitors" loading={q.isPending} value={fmtInt(d?.visitors)} />
-            </div>
-            <div className="mt-4 grid gap-4 lg:grid-cols-[1.5fr_1fr]">
+        </Card>
+      ) : (
+        <>
+          <KpiStrip
+            size="sm"
+            loading={q.isPending}
+            items={[
+              { key: "total", label: "Times it happened", value: fmtInt(d?.total) },
+              { key: "visitors", label: "Visitors who did it", value: fmtInt(d?.visitors) },
+            ]}
+          />
+          <Card className="mt-4">
+            <div className="grid gap-8 p-5 lg:grid-cols-[1.5fr_1fr]">
               <div>
-                <div className="mb-2 text-xs font-medium text-muted-foreground">Over time</div>
+                <h3 className="mb-3 text-[14px] font-semibold">Over time</h3>
                 {q.isPending ? (
                   <LoadingChart height={220} />
                 ) : (d?.timeseries ?? []).length === 0 ? (
-                  <EmptyState compact title="No occurrences in this period" />
+                  <EmptyState compact title="It didn't happen in this period" />
                 ) : (
                   <TimeseriesChart
                     height={220}
                     data={(d?.timeseries ?? []) as unknown as Record<string, unknown>[]}
                     series={[
-                      { key: "count", label: "Count" },
+                      { key: "count", label: "Times" },
                       { key: "visitors", label: "Visitors" },
                     ]}
                   />
                 )}
               </div>
               <div>
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-muted-foreground">Property breakdown</span>
-                  {props.length > 0 && (
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h3 className="text-[14px] font-semibold">Details sent with it</h3>
+                  {props.length > 1 && (
                     <SimpleSelect
-                      ariaLabel="Property"
-                      className="h-7 w-44 text-xs"
+                      ariaLabel="Detail"
+                      className="w-44"
                       value={activeKey ?? undefined}
                       onValueChange={setPropKey}
-                      options={props.map((p) => ({ value: p.key, label: p.key }))}
+                      options={props.map((p) => ({ value: p.key, label: titleCase(p.key) }))}
                     />
                   )}
                 </div>
+                {props.length === 1 && <p className="mb-1 text-[13px] text-muted-foreground">{titleCase(props[0].key)}</p>}
                 {q.isPending ? (
                   <LoadingRows rows={5} />
                 ) : !activeProp ? (
-                  <EmptyState compact title="No properties" description="This event was sent without properties." />
+                  <p className="text-[13.5px] text-muted-foreground">No extra details are sent with this event.</p>
                 ) : (
                   <BarList
-                    items={activeProp.values.slice(0, 12).map((v, i) => ({
+                    items={activeProp.values.slice(0, 10).map((v, i) => ({
                       key: `${i}`,
-                      label: <span className="font-mono text-xs">{typeof v.value === "object" ? JSON.stringify(v.value) : String(v.value ?? "(empty)")}</span>,
+                      label: propValue(v.value),
                       value: v.count,
                     }))}
                   />
                 )}
               </div>
             </div>
-            <DataTable
-              className="mt-4"
-              title="Recent occurrences"
-              exportName={`event-${event}-recent`}
-              rows={d?.recent}
-              loading={q.isPending}
-              rowKey={(r, i) => `${r.session_id}-${i}`}
-              columns={[
-                { key: "timestamp", header: "Time", value: (r) => String(r.timestamp), cell: (r) => fmtDateTime(r.timestamp) },
-                { key: "path", header: "Page", cell: (r) => <span className="font-mono text-xs">{r.path ?? "—"}</span> },
-                { key: "visitor_id", header: "Visitor", cell: (r) => <span className="font-mono text-[11px]">{r.visitor_id}</span> },
-                {
-                  key: "props",
-                  header: "Properties",
-                  value: (r) => (r.props ? JSON.stringify(r.props) : ""),
-                  cell: (r) => <span className="line-clamp-1 max-w-80 font-mono text-[11px] text-muted-foreground">{r.props ? JSON.stringify(r.props) : "—"}</span>,
-                },
-                {
-                  key: "session_id",
-                  header: "Session",
-                  cell: (r) => (
-                    <Link className="text-xs text-primary hover:underline" to={href(`/sessions/${encodeURIComponent(r.session_id)}`)}>
-                      Open
-                    </Link>
-                  ),
-                },
-              ]}
-            />
-          </>
-        )}
-      </CardContent>
-    </Card>
+          </Card>
+          <DataTable
+            className="mt-4"
+            title="Latest occurrences"
+            exportName={`event-${event}-recent`}
+            rows={d?.recent}
+            loading={q.isPending}
+            rowKey={(r, i) => `${r.session_id}-${i}`}
+            columns={[
+              { key: "timestamp", header: "When", value: (r) => String(r.timestamp), cell: (r) => <span className="whitespace-nowrap">{fmtDateTime(r.timestamp)}</span> },
+              { key: "path", header: "Page", cell: (r) => <span className="font-medium">{r.path ?? "—"}</span> },
+              { key: "visitor_id", header: "Visitor", value: (r) => r.visitor_id, cell: (r) => <span className="whitespace-nowrap">{visitorLabel(r.visitor_id)}</span> },
+              {
+                key: "props",
+                header: "Details",
+                value: (r) => (r.props ? JSON.stringify(r.props) : ""),
+                cell: (r) => <PropList props={r.props} />,
+              },
+              {
+                key: "session_id",
+                header: "",
+                sortable: false,
+                cell: (r) => (
+                  <Link className="whitespace-nowrap text-[13px] font-medium text-primary hover:underline" to={href(`/sessions/${encodeURIComponent(r.session_id)}`)}>
+                    Open visit
+                  </Link>
+                ),
+              },
+            ]}
+          />
+        </>
+      )}
+    </section>
   );
 }
 
@@ -198,30 +241,30 @@ function Definitions({ eventNames }: { eventNames: string[] }) {
   const mutationError = create.error ?? remove.error ?? toggle.error;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+    <div className="grid items-start gap-4 lg:grid-cols-[1fr_340px]">
       <DataTable
-        title="Event definitions"
-        description="Name and describe events; mark the ones that count as conversions."
+        title="Named events"
+        description="Give events a readable name and choose which ones count as conversions."
         exportName="event-definitions"
         rows={defsQ.data}
         loading={defsQ.isPending}
         error={defsQ.error}
         onRetry={() => defsQ.refetch()}
         rowKey={(r) => r.id}
-        emptyTitle="No definitions yet"
-        emptyDescription="Create one to label an event or mark it as a conversion."
+        emptyTitle="No named events yet"
+        emptyDescription="Add one on the right to rename an event or count it as a conversion."
         columns={[
           {
             key: "name",
             header: "Event",
             cell: (r) => (
               <div>
-                <div className="font-mono text-xs">{r.name}</div>
-                {r.display_name && <div className="text-[11px] text-muted-foreground">{r.display_name}</div>}
+                <div className="font-medium">{r.display_name || eventName(r.name)}</div>
+                <code className="font-mono text-[12px] text-muted-foreground">{r.name}</code>
               </div>
             ),
           },
-          { key: "description", header: "Description", cell: (r) => <span className="text-xs text-muted-foreground">{r.description || "—"}</span> },
+          { key: "description", header: "Description", cell: (r) => <span className="text-[13px] text-muted-foreground">{r.description || "—"}</span> },
           {
             key: "is_conversion",
             header: "Conversion",
@@ -244,18 +287,18 @@ function Definitions({ eventNames }: { eventNames: string[] }) {
               canEdit ? (
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" aria-label={`Delete definition ${r.name}`}>
+                    <Button variant="ghost" size="icon-sm" aria-label={`Remove name for ${r.name}`}>
                       <Trash2 />
                     </Button>
                   </AlertDialogTrigger>
                   <AlertDialogContent>
                     <AlertDialogHeader>
-                      <AlertDialogTitle>Delete definition “{r.name}”?</AlertDialogTitle>
-                      <AlertDialogDescription>Raw event data is kept; only the definition and its conversion flag are removed.</AlertDialogDescription>
+                      <AlertDialogTitle>Remove the name for “{r.name}”?</AlertDialogTitle>
+                      <AlertDialogDescription>The events themselves are kept. Only the name, description and conversion setting are removed.</AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <AlertDialogCancel>Cancel</AlertDialogCancel>
-                      <AlertDialogAction onClick={() => remove.mutate(r.id)}>Delete</AlertDialogAction>
+                      <AlertDialogAction onClick={() => remove.mutate(r.id)}>Remove</AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
@@ -265,11 +308,11 @@ function Definitions({ eventNames }: { eventNames: string[] }) {
       />
       <Card>
         <CardHeader>
-          <CardTitle>New definition</CardTitle>
+          <CardTitle>Name an event</CardTitle>
         </CardHeader>
         <CardContent>
           {!canEdit ? (
-            <p className="text-xs text-muted-foreground">Viewers can't create definitions.</p>
+            <p className="text-[13.5px] text-muted-foreground">Ask an admin or member to name events; viewers can't change them.</p>
           ) : (
             <form
               className="space-y-3"
@@ -280,7 +323,7 @@ function Definitions({ eventNames }: { eventNames: string[] }) {
             >
               <FormError message={mutationError ? errorMessage(mutationError) : null} />
               <div className="space-y-1">
-                <Label htmlFor="def-name">Event name</Label>
+                <Label htmlFor="def-name">Event</Label>
                 <Input id="def-name" list="def-events" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="signup_completed" />
                 <datalist id="def-events">
                   {eventNames.map((n) => (
@@ -289,8 +332,8 @@ function Definitions({ eventNames }: { eventNames: string[] }) {
                 </datalist>
               </div>
               <div className="space-y-1">
-                <Label htmlFor="def-display">Display name</Label>
-                <Input id="def-display" value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} />
+                <Label htmlFor="def-display">Readable name</Label>
+                <Input id="def-display" value={form.display_name} placeholder="Signed up" onChange={(e) => setForm({ ...form, display_name: e.target.value })} />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="def-desc">Description</Label>
@@ -298,16 +341,87 @@ function Definitions({ eventNames }: { eventNames: string[] }) {
               </div>
               <div className="flex items-center gap-2">
                 <Switch id="def-conv" checked={form.is_conversion} onCheckedChange={(v) => setForm({ ...form, is_conversion: v })} />
-                <Label htmlFor="def-conv">Counts as conversion</Label>
+                <Label htmlFor="def-conv">Count it as a conversion</Label>
               </div>
               <Button type="submit" className="w-full" loading={create.isPending} disabled={!form.name.trim()}>
-                <Plus /> Create definition
+                <Plus /> Save name
               </Button>
             </form>
           )}
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+const NOISE = new Set(["$mousemove", "$engagement"]);
+
+function EventTable({
+  title,
+  description,
+  rows,
+  loading,
+  error,
+  onRetry,
+  selected,
+  onSelect,
+  conversions,
+  emptyTitle,
+  emptyDescription,
+  exportName,
+}: {
+  title: string;
+  description: string;
+  rows: EventListRow[] | undefined;
+  loading: boolean;
+  error: unknown;
+  onRetry: () => void;
+  selected: string | null;
+  onSelect: (e: string) => void;
+  conversions: Set<string>;
+  emptyTitle: string;
+  emptyDescription: string;
+  exportName: string;
+}) {
+  return (
+    <DataTable
+      title={title}
+      description={description}
+      exportName={exportName}
+      rows={rows}
+      loading={loading}
+      error={error}
+      onRetry={onRetry}
+      rowKey={(r) => r.event}
+      selectedKey={selected}
+      pageSize={15}
+      initialSort={{ key: "count", dir: "desc" }}
+      onRowClick={(r) => onSelect(r.event)}
+      rowLabel={(r) => `Show details for ${eventName(r.event)}`}
+      emptyTitle={emptyTitle}
+      emptyDescription={emptyDescription}
+      columns={[
+        {
+          key: "event",
+          header: "Event",
+          value: (r) => eventName(r.event),
+          cell: (r) => (
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="font-medium">{eventName(r.event)}</span>
+              {r.is_custom && eventName(r.event) !== r.event && <code className="font-mono text-[12px] text-muted-foreground max-sm:hidden">{r.event}</code>}
+              {conversions.has(r.event) && (
+                <Badge variant="success">
+                  <Target /> Conversion
+                </Badge>
+              )}
+            </span>
+          ),
+        },
+        { key: "count", header: "Times", align: "right", bar: true, cell: (r) => fmtInt(r.count) },
+        { key: "visitors", header: "Visitors", align: "right", cell: (r) => fmtCompact(r.visitors) },
+        { key: "last_seen", header: "Last seen", align: "right", className: "max-sm:hidden", value: (r) => String(r.last_seen ?? ""), cell: (r) => <span className="whitespace-nowrap text-muted-foreground">{fmtRelative(r.last_seen)}</span> },
+      ]}
+    />
   );
 }
 
@@ -323,6 +437,9 @@ export default function EventsPage() {
     for (const d of defsQ.data ?? []) if (d.is_conversion) s.add(d.name);
     return s;
   }, [defsQ.data, project.settings]);
+  const all = q.data?.events;
+  const custom = useMemo(() => all?.filter((e) => e.is_custom), [all]);
+  const automatic = useMemo(() => all?.filter((e) => !e.is_custom && !NOISE.has(e.event)), [all]);
   const set = (k: string, v: string | null) =>
     setParams((p) => {
       const n = new URLSearchParams(p);
@@ -333,51 +450,45 @@ export default function EventsPage() {
 
   return (
     <div>
-      <PageHeader title="Events" description="Auto-captured and custom events, their properties and definitions." />
+      <PageHeader title="Events" description="What visitors do on your site: actions your site reports, and ones tracked automatically." />
       <Tabs value={tab} onValueChange={(v) => set("tab", v)}>
         <TabsList>
-          <TabsTrigger value="events">All events</TabsTrigger>
-          <TabsTrigger value="definitions">Definitions</TabsTrigger>
+          <TabsTrigger value="events">Activity</TabsTrigger>
+          <TabsTrigger value="definitions">Names and conversions</TabsTrigger>
         </TabsList>
-        <TabsContent value="events">
-          <DataTable
-            title="Events"
-            exportName="events"
-            rows={q.data?.events}
+        <TabsContent value="events" className="mt-5">
+          {selected && <EventDetail key={selected} event={selected} onClose={() => set("event", null)} />}
+          <EventTable
+            title="Your events"
+            description={'Sent by your site\'s code, e.g. InsightFlow.track("signup_completed")'}
+            exportName="custom-events"
+            rows={custom}
             loading={q.isPending}
             error={q.error}
             onRetry={() => q.refetch()}
-            rowKey={(r) => r.event}
-            selectedKey={selected}
-            pageSize={25}
-            initialSort={{ key: "count", dir: "desc" }}
-            onRowClick={(r) => set("event", r.event)}
-            rowLabel={(r) => `Show details for ${r.event}`}
-            emptyTitle="No events in this period"
-            columns={[
-              {
-                key: "event",
-                header: "Event",
-                cell: (r) => (
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="font-mono text-xs">{r.event}</span>
-                    {r.is_custom ? <Badge variant="secondary">custom</Badge> : <Badge variant="outline">auto</Badge>}
-                    {conversions.has(r.event) && (
-                      <Badge>
-                        <Target /> conversion
-                      </Badge>
-                    )}
-                  </span>
-                ),
-              },
-              { key: "count", header: "Count", align: "right", bar: true, cell: (r) => fmtInt(r.count) },
-              { key: "visitors", header: "Visitors", align: "right", cell: (r) => fmtCompact(r.visitors) },
-              { key: "last_seen", header: "Last seen", align: "right", value: (r) => String(r.last_seen ?? ""), cell: (r) => fmtRelative(r.last_seen) },
-            ]}
+            selected={selected}
+            onSelect={(e) => set("event", e)}
+            conversions={conversions}
+            emptyTitle="Your site hasn't sent any events yet"
+            emptyDescription={'Call InsightFlow.track("event_name") when something important happens, like a signup or a purchase.'}
           />
-          {selected && <EventDetail key={selected} event={selected} onClose={() => set("event", null)} />}
+          <div className="h-4" />
+          <EventTable
+            title="Tracked automatically"
+            description="Clicks, forms, errors and page activity, captured without any code"
+            exportName="automatic-events"
+            rows={automatic}
+            loading={q.isPending}
+            error={q.error}
+            onRetry={() => q.refetch()}
+            selected={selected}
+            onSelect={(e) => set("event", e)}
+            conversions={conversions}
+            emptyTitle="No activity in this period"
+            emptyDescription="Try a longer date range or remove filters."
+          />
         </TabsContent>
-        <TabsContent value="definitions">
+        <TabsContent value="definitions" className="mt-5">
           <Definitions eventNames={(q.data?.events ?? []).map((e) => e.event)} />
         </TabsContent>
       </Tabs>

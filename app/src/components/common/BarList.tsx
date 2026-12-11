@@ -10,22 +10,28 @@ export interface BarListItem {
   onClick?: () => void;
 }
 
-export function BarList({ items, className, valueFormatter = fmtCompact, color = "bg-primary/12" }: {
+/** Ranked rows: label and value on one line, a thin proportion track underneath. */
+export function BarList({ items, className, valueFormatter = fmtCompact, color = "bg-primary" }: {
   items: BarListItem[];
   className?: string;
   valueFormatter?: (v: number) => string;
+  /** Tailwind background class for the filled part of the track. */
   color?: string;
 }) {
   const max = Math.max(1, ...items.map((i) => i.value || 0));
   return (
-    <ul className={cn("space-y-1", className)}>
+    <ul className={cn("-mx-2.5", className)}>
       {items.map((it) => {
         const inner = (
           <>
-            <span aria-hidden className={cn("absolute inset-y-0 left-0 rounded-sm", color)} style={{ width: `${((it.value || 0) / max) * 100}%` }} />
-            <span className="relative min-w-0 flex-1 truncate text-left">{it.label}</span>
-            {it.secondary && <span className="relative text-xs text-muted-foreground tabular">{it.secondary}</span>}
-            <span className="relative w-14 text-right font-medium tabular">{valueFormatter(it.value)}</span>
+            <span className="flex items-baseline gap-3">
+              <span className="min-w-0 flex-1 truncate text-left">{it.label}</span>
+              {it.secondary && <span className="text-[12.5px] text-muted-foreground tabular">{it.secondary}</span>}
+              <span className="min-w-8 text-right font-semibold tabular">{valueFormatter(it.value)}</span>
+            </span>
+            <span aria-hidden className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted">
+              <span className={cn("block h-full rounded-full", color)} style={{ width: `${Math.max(2, ((it.value || 0) / max) * 100)}%` }} />
+            </span>
           </>
         );
         return (
@@ -34,13 +40,13 @@ export function BarList({ items, className, valueFormatter = fmtCompact, color =
               <button
                 type="button"
                 onClick={it.onClick}
-                className="relative flex w-full cursor-pointer items-center gap-3 rounded-sm px-2 py-1 text-[13px] hover:bg-muted/60"
+                className="block w-full cursor-pointer rounded-md px-2.5 py-2 text-[14px] transition-colors hover:bg-muted/70"
                 title="Filter by this value"
               >
                 {inner}
               </button>
             ) : (
-              <div className="relative flex items-center gap-3 px-2 py-1 text-[13px]">{inner}</div>
+              <div className="px-2.5 py-2 text-[14px]">{inner}</div>
             )}
           </li>
         );

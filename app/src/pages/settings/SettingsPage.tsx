@@ -19,8 +19,15 @@ export default function SettingsPage() {
     <div>
       <PageHeader
         title="Settings"
+        scope="none"
         description={
-          tab === "project" ? (project ? `Project: ${project.name}` : "No project selected") : tab === "account" ? "Your personal account" : `Organization: ${orgName ?? "—"}`
+          tab === "project"
+            ? project
+              ? `How ${project.name} is tracked.`
+              : "No site selected."
+            : tab === "account"
+              ? "Your own sign-in and profile."
+              : `Shared by everyone in ${orgName ?? "this organization"}.`
         }
       />
       <Tabs
@@ -35,7 +42,7 @@ export default function SettingsPage() {
       >
         <TabsList>
           <TabsTrigger value="project">
-            <FolderCog /> Project
+            <FolderCog /> Site
           </TabsTrigger>
           <TabsTrigger value="team">
             <Users /> Team

@@ -1,19 +1,45 @@
-import { useState } from "react";
-import { Download, Info } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Download } from "lucide-react";
 import { analyticsApi } from "@/api/endpoints";
 import type { Identity, RetentionInterval } from "@/api/types";
 import { CohortGrid } from "@/components/charts/CohortGrid";
 import { useScopedQuery } from "@/hooks/useScopedQuery";
 import { PageHeader } from "@/components/common/PageHeader";
-import { KpiCard } from "@/components/common/KpiCard";
+import { KpiStrip } from "@/components/common/KpiCard";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/common/StateViews";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
 import { SimpleSelect } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { downloadCsv } from "@/lib/csv";
 import { fmtPct } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-[13px] text-muted-foreground">{label}</span>
+      <div role="radiogroup" aria-label={label} className="inline-flex rounded-md bg-secondary p-0.5">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={value === o.value}
+            onClick={() => onChange(o.value)}
+            className={cn(
+              "h-8 cursor-pointer rounded-[6px] px-3 text-[13px] font-medium transition-colors",
+              value === o.value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const UNIT: Record<RetentionInterval, [string, string]> = { day: ["day", "days"], week: ["week", "weeks"], month: ["month", "months"] };
 
 export default function RetentionPage() {
   const [interval, setInterval] = useState<RetentionInterval>("week");
@@ -22,6 +48,8 @@ export default function RetentionPage() {
   const [mode, setMode] = useState<"pct" | "count">("pct");
   const q = useScopedQuery("retention", (s) => analyticsApi.retention(s, { interval, identity, periods }), [interval, identity, periods]);
   const d = q.data;
+  const [one, many] = UNIT[interval];
+  const who = identity === "user" ? "signed-in users" : "visitors";
 
   const exportCsv = () => {
     if (!d) return;
@@ -35,74 +63,82 @@ export default function RetentionPage() {
 
   return (
     <div>
-      <PageHeader title="Retention" description="How many people come back after their first visit, grouped into cohorts." />
-      <Card className="mb-4">
-        <CardContent className="flex flex-wrap items-end gap-4 pt-4">
-          <div className="space-y-1">
-            <Label>Interval</Label>
-            <SimpleSelect<RetentionInterval>
-              ariaLabel="Interval"
-              className="w-32"
-              value={interval}
-              onValueChange={setInterval}
-              options={[
-                { value: "day", label: "Daily" },
-                { value: "week", label: "Weekly" },
-                { value: "month", label: "Monthly" },
-              ]}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label>Periods</Label>
-            <SimpleSelect
-              ariaLabel="Periods"
-              className="w-24"
-              value={String(periods)}
-              onValueChange={(v) => setPeriods(Number(v))}
-              options={[4, 6, 8, 10, 12].map((n) => ({ value: String(n), label: String(n) }))}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label>Identity</Label>
-            <Tabs value={identity} onValueChange={(v) => setIdentity(v as Identity)}>
-              <TabsList>
-                <TabsTrigger value="visitor">Visitors</TabsTrigger>
-                <TabsTrigger value="user">Authenticated users</TabsTrigger>
-              </TabsList>
-            </Tabs>
-          </div>
-          <div className="flex max-w-md items-start gap-2 rounded-md bg-muted/60 px-3 py-2 text-[11px] text-muted-foreground">
-            <Info className="mt-0.5 size-3.5 shrink-0" />
-            {identity === "visitor"
-              ? "Visitors are anonymous browser/device identifiers. The same person on two devices counts twice, and clearing cookies creates a new visitor."
-              : "Authenticated users are people identified via identify()/user_id. Only sessions with a user ID are included, so cohorts are smaller but cross-device."}
-          </div>
-        </CardContent>
-      </Card>
+      <PageHeader title="Retention" description="Of the people who first visited at a given time, how many came back later." />
 
-      <div className="grid grid-cols-3 gap-3 md:w-2/3">
-        <KpiCard label={`Day 1 retention`} loading={q.isPending} value={fmtPct(d?.summary?.d1)} />
-        <KpiCard label={`Day 7 retention`} loading={q.isPending} value={fmtPct(d?.summary?.d7)} />
-        <KpiCard label={`Day 30 retention`} loading={q.isPending} value={fmtPct(d?.summary?.d30)} />
+      <div className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <Segmented<RetentionInterval>
+          label="Group by"
+          value={interval}
+          onChange={setInterval}
+          options={[
+            { value: "day", label: "Day" },
+            { value: "week", label: "Week" },
+            { value: "month", label: "Month" },
+          ]}
+        />
+        <Segmented<Identity>
+          label="Count"
+          value={identity}
+          onChange={setIdentity}
+          options={[
+            { value: "visitor", label: "Visitors" },
+            { value: "user", label: "Signed-in users" },
+          ]}
+        />
+        <div className="flex items-center gap-2">
+          <span className="text-[13px] text-muted-foreground">Show</span>
+          <SimpleSelect
+            ariaLabel="Periods shown"
+            className="w-32"
+            value={String(periods)}
+            onValueChange={(v) => setPeriods(Number(v))}
+            options={[4, 6, 8, 10, 12].map((n) => ({ value: String(n), label: `${n} ${many}` }))}
+          />
+        </div>
       </div>
 
-      <Card className="mt-4">
-        <CardHeader className="items-center">
+      <KpiStrip
+        size="sm"
+        loading={q.isPending}
+        items={(
+          [
+            ["d1", "Back after 1 day", d?.summary?.d1],
+            ["d7", "Back after 7 days", d?.summary?.d7],
+            ["d30", "Back after 30 days", d?.summary?.d30],
+          ] as const
+        ).map(([key, label, v]) => ({
+          key,
+          label,
+          value: fmtPct(v),
+          note: d && (v === null || v === undefined) ? "Not enough history in this date range yet" : undefined,
+        }))}
+      />
+      <p className="mt-2 text-[13px] text-muted-foreground">
+        {identity === "visitor"
+          ? "Visitors are counted per browser: the same person on two devices counts twice, and clearing cookies starts a new visitor."
+          : "Only visits where your site identified the person (identify() or user ID) are counted, so groups are smaller but follow people across devices."}
+      </p>
+
+      <Card className="mt-8">
+        <CardHeader className="flex-wrap items-center">
           <div>
-            <CardTitle>Cohort table</CardTitle>
+            <CardTitle>Return rate by first {one}</CardTitle>
             <CardDescription>
-              Each row is a cohort of {identity === "user" ? "users" : "visitors"} first seen in that {interval}; cells show how many were active k {interval}s later.
+              Each row is everyone first seen in that {one}. Read across to see the share who came back 1, 2, 3… {many} later.
             </CardDescription>
           </div>
           <div className="flex items-center gap-1">
-            <Tabs value={mode} onValueChange={(v) => setMode(v as "pct" | "count")}>
-              <TabsList>
-                <TabsTrigger value="pct">%</TabsTrigger>
-                <TabsTrigger value="count">Count</TabsTrigger>
-              </TabsList>
-            </Tabs>
+            <Segmented
+              label="Show as"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: "pct", label: "Percent" },
+                { value: "count", label: "People" },
+              ]}
+            />
             <Button variant="ghost" size="sm" onClick={exportCsv} disabled={!d?.cohorts?.length}>
-              <Download /> CSV
+              <Download /> Export
             </Button>
           </div>
         </CardHeader>
@@ -113,8 +149,12 @@ export default function RetentionPage() {
             <ErrorState error={q.error} onRetry={() => q.refetch()} />
           ) : !d || (d.cohorts ?? []).length === 0 ? (
             <EmptyState
-              title="No cohorts in this period"
-              description={identity === "user" ? "No identified users were seen. Call identify() in the SDK to attribute sessions to users." : "Widen the date range to build cohorts."}
+              title={`No ${who} to group in this period`}
+              description={
+                identity === "user"
+                  ? "Nobody was identified yet. Call identify() in the tracking snippet when people sign in."
+                  : `Choose a longer date range so there are ${many} to compare.`
+              }
             />
           ) : (
             <CohortGrid data={d} mode={mode} />

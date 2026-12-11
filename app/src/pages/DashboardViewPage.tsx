@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Settings2, ChevronLeft, ChevronRight, LayoutDashboard, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowLeftToLine, ArrowRightToLine, LayoutDashboard, MoreHorizontal, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
 import { projectApi } from "@/api/endpoints";
 import { errorMessage, isNotFound } from "@/api/client";
 import type { BreakdownDimension, MetricKey, RetentionInterval, Widget, WidgetType } from "@/api/types";
 import { hasRole, useProject, useWorkspace } from "@/hooks/useWorkspace";
 import { DIMENSION_OPTIONS, METRIC_OPTIONS, WidgetView, widgetSpan } from "@/features/dashboards/WidgetView";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/common/StateViews";
+import { PageHeader } from "@/components/common/PageHeader";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -20,12 +22,12 @@ import { titleCase } from "@/lib/format";
 import { cn, uid } from "@/lib/utils";
 
 const TYPE_OPTIONS: { value: WidgetType; label: string; hint: string }[] = [
-  { value: "metric", label: "Metric", hint: "Single KPI with change vs previous period" },
-  { value: "timeseries", label: "Time series", hint: "Visitors, sessions or pageviews over time" },
-  { value: "breakdown", label: "Breakdown", hint: "Top values for a dimension" },
-  { value: "funnel", label: "Funnel", hint: "A saved funnel's conversion" },
-  { value: "retention", label: "Retention", hint: "Cohort retention grid" },
-  { value: "events", label: "Events", hint: "Top events, or one event over time" },
+  { value: "metric", label: "Number", hint: "One figure and how it changed" },
+  { value: "timeseries", label: "Trend", hint: "Visitors, sessions or pageviews over time" },
+  { value: "breakdown", label: "Top list", hint: "Top sources, pages, devices…" },
+  { value: "funnel", label: "Funnel", hint: "How many finish a saved funnel" },
+  { value: "retention", label: "Retention", hint: "How many come back" },
+  { value: "events", label: "Events", hint: "Top events, or one over time" },
 ];
 
 function defaultTitle(type: WidgetType, config: Record<string, unknown>, funnelName?: string): string {
@@ -40,7 +42,7 @@ function defaultTitle(type: WidgetType, config: Record<string, unknown>, funnelN
     case "retention":
       return `${titleCase(String(config.interval ?? "week"))}ly retention`;
     case "events":
-      return config.event ? `Event: ${String(config.event)}` : "Top events";
+      return config.event ? String(config.event) : "Top events";
   }
 }
 
@@ -105,7 +107,7 @@ function WidgetDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{initial ? "Edit widget" : "Add widget"}</DialogTitle>
-          <DialogDescription>Widgets query live data using the dashboard's date range and filters.</DialogDescription>
+          <DialogDescription>Widgets show live data for the date range and filters chosen on the dashboard.</DialogDescription>
         </DialogHeader>
         <form
           className="space-y-4"
@@ -124,12 +126,12 @@ function WidgetDialog({
                 aria-pressed={type === t.value}
                 onClick={() => setType(t.value)}
                 className={cn(
-                  "cursor-pointer rounded-md border p-2 text-left transition-colors",
-                  type === t.value ? "border-primary bg-primary/8" : "hover:bg-muted",
+                  "cursor-pointer rounded-md border px-3 py-2.5 text-left transition-colors",
+                  type === t.value ? "border-primary bg-accent" : "hover:bg-muted",
                 )}
               >
-                <div className="text-[13px] font-medium">{t.label}</div>
-                <div className="text-[11px] leading-snug text-muted-foreground">{t.hint}</div>
+                <div className="text-[14px] font-medium">{t.label}</div>
+                <div className="text-[12.5px] leading-snug text-muted-foreground">{t.hint}</div>
               </button>
             ))}
           </div>
@@ -147,8 +149,8 @@ function WidgetDialog({
           )}
           {type === "breakdown" && (
             <div className="space-y-1.5">
-              <Label>Dimension</Label>
-              <SimpleSelect<BreakdownDimension> ariaLabel="Dimension" value={dimension} onValueChange={setDimension} options={DIMENSION_OPTIONS} />
+              <Label>List the top</Label>
+              <SimpleSelect<BreakdownDimension> ariaLabel="List the top" value={dimension} onValueChange={setDimension} options={DIMENSION_OPTIONS} />
             </div>
           )}
           {type === "funnel" && (
@@ -157,8 +159,8 @@ function WidgetDialog({
               {funnelsQ.isPending ? (
                 <LoadingRows rows={1} />
               ) : (funnelsQ.data ?? []).length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No saved funnels.{" "}
+                <p className="text-[13px] text-muted-foreground">
+                  No saved funnels yet.{" "}
                   <Link to={href("/funnels")} className="text-primary hover:underline">
                     Create one in Funnels
                   </Link>
@@ -177,22 +179,22 @@ function WidgetDialog({
           )}
           {type === "retention" && (
             <div className="space-y-1.5">
-              <Label>Interval</Label>
+              <Label>Group visitors by</Label>
               <SimpleSelect<RetentionInterval>
                 ariaLabel="Interval"
                 value={interval}
                 onValueChange={setInterval}
                 options={[
-                  { value: "day", label: "Daily" },
-                  { value: "week", label: "Weekly" },
-                  { value: "month", label: "Monthly" },
+                  { value: "day", label: "Day of first visit" },
+                  { value: "week", label: "Week of first visit" },
+                  { value: "month", label: "Month of first visit" },
                 ]}
               />
             </div>
           )}
           {type === "events" && (
             <div className="space-y-1.5">
-              <Label htmlFor="w-event">Event (optional)</Label>
+              <Label htmlFor="w-event">Event name (optional)</Label>
               <Input id="w-event" placeholder="Leave empty to show top events" value={event} onChange={(e) => setEvent(e.target.value)} />
             </div>
           )}
@@ -251,45 +253,48 @@ export default function DashboardViewPage() {
   if (q.isError || !d) {
     return (
       <div>
-        <Button variant="ghost" size="sm" asChild className="mb-3">
-          <Link to={href("/dashboards")}>
-            <ArrowLeft /> Dashboards
-          </Link>
-        </Button>
-        <Card>{isNotFound(q.error) ? <EmptyState title="Dashboard not found" /> : <ErrorState error={q.error} onRetry={() => q.refetch()} />}</Card>
+        <Link to={href("/dashboards")} className="mb-3 inline-flex items-center gap-1.5 text-[13.5px] text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="size-4" /> All dashboards
+        </Link>
+        <Card>
+          {isNotFound(q.error) ? (
+            <EmptyState title="This dashboard doesn't exist" description="It may have been deleted. Pick another from the list." />
+          ) : (
+            <ErrorState error={q.error} onRetry={() => q.refetch()} />
+          )}
+        </Card>
       </div>
     );
   }
 
   return (
     <div>
-      <div className="mb-5 flex flex-wrap items-center gap-2">
-        <Button variant="ghost" size="sm" asChild>
-          <Link to={href("/dashboards")}>
-            <ArrowLeft /> Dashboards
-          </Link>
-        </Button>
-        <h1 className="text-[19px] font-semibold tracking-tight">{d.name}</h1>
-        {canEdit && (
-          <Button variant="ghost" size="icon-sm" onClick={() => setRenameOpen(true)} aria-label="Rename dashboard">
-            <Pencil />
-          </Button>
-        )}
-        <div className="flex-1" />
-        {save.isError && <span className="text-xs text-destructive">{errorMessage(save.error)}</span>}
-        {canEdit && (
-          <Button onClick={() => setDialog({ open: true, widget: null })}>
-            <Plus /> Add widget
-          </Button>
-        )}
-      </div>
+      <Link to={href("/dashboards")} className="mb-2 inline-flex items-center gap-1.5 text-[13.5px] text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="size-4" /> All dashboards
+      </Link>
+      <PageHeader
+        title={d.name}
+        description={save.isError ? <span className="text-destructive">{errorMessage(save.error)}</span> : undefined}
+        actions={
+          canEdit && (
+            <>
+              <Button variant="ghost" size="sm" onClick={() => setRenameOpen(true)}>
+                <Pencil /> Rename
+              </Button>
+              <Button size="sm" onClick={() => setDialog({ open: true, widget: null })}>
+                <Plus /> Add widget
+              </Button>
+            </>
+          )
+        }
+      />
 
       {widgets.length === 0 ? (
         <Card>
           <EmptyState
             icon={<LayoutDashboard />}
             title="This dashboard is empty"
-            description="Add widgets to track the metrics that matter to you."
+            description="Add the numbers and charts you check most often, and they'll all be on one page."
             action={
               canEdit && (
                 <Button size="sm" onClick={() => setDialog({ open: true, widget: null })}>
@@ -300,32 +305,34 @@ export default function DashboardViewPage() {
           />
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
           {widgets.map((w, i) => (
             <Card key={w.id || i} className={cn("flex min-w-0 flex-col", widgetSpan(w))}>
               <CardHeader className="items-center">
                 <CardTitle className="truncate">{w.title || titleCase(w.type)}</CardTitle>
                 {canEdit && (
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    <Button variant="ghost" size="icon-sm" onClick={() => move(i, -1)} disabled={i === 0 || save.isPending} aria-label="Move widget earlier">
-                      <ChevronLeft />
-                    </Button>
-                    <Button variant="ghost" size="icon-sm" onClick={() => move(i, 1)} disabled={i === widgets.length - 1 || save.isPending} aria-label="Move widget later">
-                      <ChevronRight />
-                    </Button>
-                    <Button variant="ghost" size="icon-sm" onClick={() => setDialog({ open: true, widget: w })} aria-label="Edit widget">
-                      <Settings2 />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => commit(widgets.filter((x) => x !== w))}
-                      disabled={save.isPending}
-                      aria-label="Remove widget"
-                    >
-                      <Trash2 />
-                    </Button>
-                  </div>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" className="-my-1 shrink-0 text-muted-foreground" aria-label={`Options for ${w.title || "widget"}`}>
+                        <MoreHorizontal />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => setDialog({ open: true, widget: w })}>
+                        <Settings2 /> Edit widget
+                      </DropdownMenuItem>
+                      <DropdownMenuItem disabled={i === 0 || save.isPending} onSelect={() => move(i, -1)}>
+                        <ArrowLeftToLine /> Move earlier
+                      </DropdownMenuItem>
+                      <DropdownMenuItem disabled={i === widgets.length - 1 || save.isPending} onSelect={() => move(i, 1)}>
+                        <ArrowRightToLine /> Move later
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem className="text-destructive" disabled={save.isPending} onSelect={() => commit(widgets.filter((x) => x !== w))}>
+                        <Trash2 /> Remove
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 )}
               </CardHeader>
               <CardContent className="min-w-0 flex-1">
