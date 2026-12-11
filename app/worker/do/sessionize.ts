@@ -28,6 +28,28 @@ const num = (v: unknown, lo = 0, hi = 1e9): number => {
 };
 const text = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
 
+/**
+ * Adds details the session doesn't have yet (the tracker probes the GPU and client hints after the first upload).
+ * First values win. Returns true when something was added.
+ */
+export function fillDetails(rec: SessionRecord, batch: IngestBatch): boolean {
+  let changed = false;
+  if (batch.device) {
+    const dx = (rec.dx ??= {}) as Record<string, unknown>;
+    for (const [k, v] of Object.entries(batch.device)) {
+      if (v !== undefined && dx[k] === undefined) {
+        dx[k] = v;
+        changed = true;
+      }
+    }
+  }
+  if (!rec.gx && batch.geo && Object.keys(batch.geo).length) {
+    rec.gx = { ...batch.geo };
+    changed = true;
+  }
+  return changed;
+}
+
 export function newSession(ev: CleanEvent, batch: IngestBatch): OpenSessionState {
   const start = ev.ss !== null && ev.ss <= ev.ts && ev.ts - ev.ss < SESSION_MAX_MS ? ev.ss : ev.ts;
   const rec: SessionRecord = {
@@ -58,6 +80,8 @@ export function newSession(ev: CleanEvent, batch: IngestBatch): OpenSessionState
     rs: [],
     el: [],
     fm: [],
+    gx: batch.geo && Object.keys(batch.geo).length ? { ...batch.geo } : undefined,
+    dx: batch.device ? { ...batch.device } : undefined,
     n: { ev: 0, clk: 0, rage: 0, dead: 0, err: 0, qb: 0 },
   };
   return { rec, last: Date.now(), log: [], pvIds: {}, seen: [], rpBytes: 0, forms: {} };

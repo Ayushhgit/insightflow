@@ -10,6 +10,8 @@ import { MARKER_STYLE, ReplayPlayer, type MarkerKind, type ReplayMarker, type Re
 import { EmptyState, ErrorState, LoadingRows } from "@/components/common/StateViews";
 import { DeviceIcon } from "@/components/common/DeviceIcon";
 import { SignalBadges } from "./SessionsPage";
+import { VisitorDetails } from "@/features/sessions/VisitorDetails";
+import { shortPlace } from "@/features/sessions/labels";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -17,7 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { DataTable } from "@/components/common/DataTable";
-import { channelLabel, countryName, eventLabel as builtinEventLabel, fmtClock, fmtDateTime, fmtDuration, fmtInt, isBuiltinEvent, orUnknown, plural, titleCase, toMs, visitorLabel } from "@/lib/format";
+import { channelLabel, eventLabel as builtinEventLabel, fmtClock, fmtDateTime, fmtDuration, fmtInt, isBuiltinEvent, orUnknown, plural, titleCase, toMs, visitorLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 function markerKind(event: string): MarkerKind | null {
@@ -119,37 +121,13 @@ function Summary({ s }: { s: Session }) {
         <DeviceIcon type={s.device_type} className="size-4 text-muted-foreground" />
         {[s.browser, s.os].filter(Boolean).join(" on ") || titleCase(orUnknown(s.device_type))}
       </span>
-      <Fact icon={Globe2}>{countryName(s.country)}</Fact>
+      <Fact icon={Globe2}>{shortPlace(s)}</Fact>
       <Fact icon={Link2} title="Traffic source">
         {channelLabel(s.channel)}
         {s.referrer_domain && <span className="text-muted-foreground">({s.referrer_domain})</span>}
       </Fact>
       {s.rage_clicks + s.dead_clicks + s.errors > 0 && <SignalBadges s={s} size="md" />}
     </div>
-  );
-}
-
-function Meta({ s, sessionId }: { s: Session; sessionId: string }) {
-  const rows: [string, React.ReactNode][] = [
-    ["Landed on", <span className="break-all">{s.entry_url ?? s.entry_path ?? "—"}</span>],
-    ["Left from", <span className="break-all">{s.exit_url ?? s.exit_path ?? "—"}</span>],
-    ["Started", fmtDateTime(s.start)],
-    ["Ended", fmtDateTime(s.end)],
-    ["Clicks", fmtInt(s.clicks)],
-    ["Events", fmtInt(s.events)],
-    ["Signed-in user", s.user_id ?? "Not identified"],
-    ["Visitor ID", <span className="break-all font-mono text-[12px]">{s.visitor_id}</span>],
-    ["Session ID", <span className="break-all font-mono text-[12px]">{sessionId}</span>],
-  ];
-  return (
-    <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
-      {rows.map(([k, v]) => (
-        <div key={k} className="min-w-0">
-          <dt className="text-[12.5px] text-muted-foreground">{k}</dt>
-          <dd className="mt-0.5 text-[14px]">{v}</dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 
@@ -379,7 +357,7 @@ export default function SessionDetailPage() {
         <CardHeader>
           <CardTitle>Visit details</CardTitle>
         </CardHeader>
-        <div className="px-5 pb-5">{session ? <Meta s={session} sessionId={sessionId} /> : <LoadingRows rows={4} />}</div>
+        <div className="px-5 pb-5">{session ? <VisitorDetails s={session} sessionId={sessionId} /> : <LoadingRows rows={4} />}</div>
       </Card>
 
       <Collapsible className="mt-4">

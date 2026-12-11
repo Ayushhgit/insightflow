@@ -1,3 +1,4 @@
+import type { DeviceInfo } from "./device";
 import type { Store } from "./identity";
 import type { RemoteConfig, TrackedEvent } from "./types";
 
@@ -107,7 +108,7 @@ export class Transport {
     private key: string,
     private store: Store,
     private debug: boolean,
-    private context: () => { firstSeen: number | null; tz: string },
+    private context: () => { firstSeen: number | null; tz: string; device?: DeviceInfo },
     private onResult: (r: UploadResult) => void,
   ) {
     this.url = `${apiHost}/i`;
@@ -146,7 +147,9 @@ export class Transport {
 
   private head(vid: string, events: WireEvent[], rs?: string): string {
     const c = this.context();
-    return JSON.stringify({ k: this.key, v: vid, fs: c.firstSeen ?? undefined, t: Date.now(), tz: c.tz, rs, e: events }) + "\n";
+    // Device details ride along only with events; the server keeps the first values it sees for each session.
+    const d = events.length ? c.device : undefined;
+    return JSON.stringify({ k: this.key, v: vid, fs: c.firstSeen ?? undefined, t: Date.now(), tz: c.tz, d, rs, e: events }) + "\n";
   }
 
   /** Events of the first queued visitor (a reset() can change the visitor mid-queue). */

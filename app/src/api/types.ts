@@ -1,3 +1,4 @@
+import type { VisitorDevice, VisitorGeo } from "../../shared/model";
 // Types mirror docs/api-reference.md (InsightFlow API v1). Fields that the
 // contract does not guarantee are marked optional so the UI degrades gracefully.
 
@@ -78,6 +79,7 @@ export interface ProjectSettings {
   retention_days: number;
   respect_dnt: boolean;
   require_consent: boolean;
+  store_ip: boolean;
 }
 
 export interface Project {
@@ -292,6 +294,10 @@ export interface Session {
   referrer_domain: string | null;
   has_replay: boolean;
   is_new: boolean;
+  /** City, region and the rest of the IP lookup; null on sessions recorded before these were collected. */
+  city: string | null;
+  geo: VisitorGeo | null;
+  device: VisitorDevice | null;
 }
 export interface SessionsResponse {
   items: Session[];

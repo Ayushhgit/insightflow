@@ -1,3 +1,4 @@
+import { collectDevice, collectHints, type DeviceInfo } from "./device";
 import { onCLS, onFCP, onINP, onLCP, onTTFB, type Metric } from "web-vitals";
 import {
   ALWAYS_BLOCK,
@@ -164,7 +165,23 @@ export class Tracker {
       }
     })();
     const identity = this.identity;
-    this.transport = new Transport(this.cfg.apiHost, this.cfg.projectId, this.store, this.cfg.debug, () => ({ firstSeen: identity.firstSeen, tz }), this.onUpload);
+    // Device details: the cheap part now, the WebGL probe and client hints once the page is idle.
+    const device: DeviceInfo = collectDevice(false);
+    const later = () => {
+      Object.assign(device, collectDevice(true));
+      void collectHints().then((h) => Object.assign(device, h));
+    };
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    if (ric) ric(later, { timeout: 3000 });
+    else setTimeout(later, 1500);
+    this.transport = new Transport(
+      this.cfg.apiHost,
+      this.cfg.projectId,
+      this.store,
+      this.cfg.debug,
+      () => ({ firstSeen: identity.firstSeen, tz, device: { ...device, vn: identity.visitNumber } }),
+      this.onUpload,
+    );
     this.transport.start();
     this.started = true;
     this.identity.touch();

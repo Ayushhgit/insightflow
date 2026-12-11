@@ -15,6 +15,7 @@ const BOOL_KEYS = [
   "mask_all_text",
   "respect_dnt",
   "require_consent",
+  "store_ip",
 ] as const;
 const RATE_KEYS = ["replay_sample_rate", "sample_rate"] as const;
 const LIST_KEYS = ["mask_selectors", "block_selectors", "allowed_domains", "conversion_events"] as const;

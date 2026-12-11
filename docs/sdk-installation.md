@@ -74,6 +74,12 @@ Project settings come back in the response and are cached for a day, so settings
 visitors within a day, or immediately for visitors who are browsing. Events that cannot be sent (offline, rate
 limited) are kept in `localStorage` and retried.
 
+Uploads that carry events also carry the device details shown on each visit: screen and window size, pixel ratio,
+colour depth, GPU, CPU cores, memory, touch, languages, timezone, colour scheme, connection type, visit number and,
+in Chromium browsers, the device model and OS version. The GPU probe and client hints run when the page is idle.
+The server adds the city, region, network and (unless the site turns it off) the IP address. If you keep IP
+addresses, say so in your privacy policy.
+
 ## SPA support
 
 `history.pushState` / `replaceState` / `popstate` / `hashchange` produce pageviews automatically. Call

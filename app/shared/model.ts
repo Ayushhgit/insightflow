@@ -89,6 +89,59 @@ export interface SessionRecord {
   el: ElementHit[];
   fm: FormUse[];
   n: SessionCounters;
+  /** Where the visit came from (Cloudflare's IP lookup). Missing on sessions recorded before Dec 2026. */
+  gx?: VisitorGeo;
+  /** Device details reported by the tracker, plus versions parsed from the user agent. */
+  dx?: VisitorDevice;
+}
+
+/** IP-based location and network. City-level at best; coordinates are the city's, not the visitor's. */
+export interface VisitorGeo {
+  /** IP address; omitted when the site turns "Store IP addresses" off. */
+  ip?: string;
+  ci?: string;
+  rg?: string;
+  pc?: string;
+  la?: number;
+  lo?: number;
+  tz?: string;
+  /** ISP / network owner and its AS number. */
+  isp?: string;
+  asn?: number;
+  /** Continent code. */
+  ct?: string;
+  /** 1 when the network looks like a hosting provider, cloud or VPN. */
+  dc?: 1;
+}
+
+/** Device details. Keys match the tracker's DeviceInfo (sdk/src/device.ts); `ubv` / `uosv` come from the user agent. */
+export interface VisitorDevice {
+  sc?: string;
+  vp?: string;
+  dpr?: number;
+  cd?: number;
+  gpu?: string;
+  gv?: string;
+  cpu?: number;
+  mem?: number;
+  tp?: number;
+  ln?: string;
+  lns?: string;
+  tz?: string;
+  cs?: string;
+  rm?: 1;
+  net?: string;
+  dl?: number;
+  rtt?: number;
+  sd?: 1;
+  mdl?: string;
+  osv?: string;
+  arch?: string;
+  bv?: string;
+  vn?: number;
+  ck?: 0 | 1;
+  ubv?: string;
+  uosv?: string;
 }
 
 export const TIMELINE_CAP = 500;
@@ -176,6 +229,8 @@ export interface ProjectSettings {
   retention_days: number;
   respect_dnt: boolean;
   require_consent: boolean;
+  /** Keep visitors' IP addresses with their sessions. Location (city, network) is recorded either way. */
+  store_ip: boolean;
 }
 
 export const DEFAULT_SETTINGS: ProjectSettings = {
@@ -196,13 +251,14 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   retention_days: 90,
   respect_dnt: false,
   require_consent: false,
+  store_ip: true,
 };
 
 /** Settings the tracker receives in every ingest response. */
-export type TrackerConfig = Omit<ProjectSettings, "allowed_domains" | "conversion_events" | "retention_days">;
+export type TrackerConfig = Omit<ProjectSettings, "allowed_domains" | "conversion_events" | "retention_days" | "store_ip">;
 
 export function trackerConfig(s: ProjectSettings): TrackerConfig {
-  const { allowed_domains: _a, conversion_events: _c, retention_days: _r, ...rest } = s;
+  const { allowed_domains: _a, conversion_events: _c, retention_days: _r, store_ip: _i, ...rest } = s;
   return rest;
 }
 

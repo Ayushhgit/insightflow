@@ -8,8 +8,8 @@
  * The Worker validates and enriches; the project's Durable Object does the rest. The response carries the project's
  * tracker settings, so the tracker needs no separate config request.
  */
-import { DAY_MS, trackerConfig, type Props } from "../shared/model";
-import { hostAllowed, parsePageUrl, parseUA, trafficSource } from "./enrich";
+import { DAY_MS, trackerConfig, type Props, type VisitorDevice, type VisitorGeo } from "../shared/model";
+import { hostAllowed, isHostingNetwork, parsePageUrl, parseUA, trafficSource, type UAInfo } from "./enrich";
 import type { CleanEvent, IngestBatch } from "./do/types";
 import { projectByKey, projectStub } from "./projects-cache";
 import { TZ_COUNTRY } from "./tz-country";
@@ -70,6 +70,84 @@ function country(req: Request, tz: unknown): string {
   const c = (cf?.country ?? req.headers.get("cf-ipcountry") ?? "").toUpperCase();
   if (c.length === 2 && c !== "XX" && c !== "T1") return c;
   return typeof tz === "string" ? (TZ_COUNTRY[tz] ?? "") : "";
+}
+
+type CfProps = {
+  city?: string;
+  region?: string;
+  postalCode?: string;
+  latitude?: string;
+  longitude?: string;
+  timezone?: string;
+  asn?: number;
+  asOrganization?: string;
+  continent?: string;
+};
+
+const str = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
+const numIn = (v: unknown, lo: number, hi: number): number | undefined => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+  return Number.isFinite(n) && n >= lo && n <= hi ? n : undefined;
+};
+const drop = <T extends object>(o: T): T => {
+  for (const k of Object.keys(o) as (keyof T)[]) if (o[k] === undefined) delete o[k];
+  return o;
+};
+
+/** IP address, city-level location and network, from Cloudflare's lookup of the connecting IP. */
+export function visitorGeo(req: Request, storeIp: boolean): VisitorGeo {
+  const cf = ((req as Request & { cf?: CfProps }).cf ?? {}) as CfProps;
+  const isp = str(cf.asOrganization, 120);
+  const la = numIn(cf.latitude, -90, 90);
+  const lo = numIn(cf.longitude, -180, 180);
+  return drop<VisitorGeo>({
+    ip: storeIp ? str(req.headers.get("cf-connecting-ip"), 45) : undefined,
+    ci: str(cf.city, 100),
+    rg: str(cf.region, 100),
+    pc: str(cf.postalCode, 20),
+    la: la === undefined ? undefined : Math.round(la * 1000) / 1000,
+    lo: lo === undefined ? undefined : Math.round(lo * 1000) / 1000,
+    tz: str(cf.timezone, 64),
+    isp,
+    asn: numIn(cf.asn, 1, 4_294_967_295),
+    ct: str(cf.continent, 4),
+    dc: isp && isHostingNetwork(isp) ? 1 : undefined,
+  });
+}
+
+/** Device details from the tracker (untrusted: every field checked and capped), plus versions from the user agent. */
+export function visitorDevice(raw: unknown, ua: UAInfo): VisitorDevice | null {
+  const d = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const size = (v: unknown) => (typeof v === "string" && /^\d{1,5}x\d{1,5}$/.test(v) ? v : undefined);
+  const out = drop<VisitorDevice>({
+    sc: size(d.sc),
+    vp: size(d.vp),
+    dpr: numIn(d.dpr, 0.1, 10),
+    cd: numIn(d.cd, 1, 64),
+    gpu: str(d.gpu, 160),
+    gv: str(d.gv, 80),
+    cpu: numIn(d.cpu, 1, 1024),
+    mem: numIn(d.mem, 0.1, 4096),
+    tp: numIn(d.tp, 0, 64),
+    ln: str(d.ln, 35),
+    lns: str(d.lns, 200),
+    tz: str(d.tz, 64),
+    cs: d.cs === "dark" || d.cs === "light" ? d.cs : undefined,
+    rm: d.rm === 1 ? 1 : undefined,
+    net: str(d.net, 10),
+    dl: numIn(d.dl, 0, 100_000),
+    rtt: numIn(d.rtt, 0, 100_000),
+    sd: d.sd === 1 ? 1 : undefined,
+    mdl: str(d.mdl, 80),
+    osv: str(d.osv, 40),
+    arch: str(d.arch, 40),
+    bv: str(d.bv, 80),
+    vn: numIn(d.vn, 1, 1_000_000),
+    ck: d.ck === 0 || d.ck === 1 ? d.ck : undefined,
+    ubv: ua.browserVersion || undefined,
+    uosv: ua.osVersion || undefined,
+  });
+  return Object.keys(out).length ? out : null;
 }
 
 export async function handleIngest(req: Request, env: Env): Promise<Response> {
@@ -164,6 +242,8 @@ export async function handleIngest(req: Request, env: Env): Promise<Response> {
     events,
     ua: { browser: ua.browser, os: ua.os, device: ua.device },
     country: country(req, head.tz),
+    geo: visitorGeo(req, settings.store_ip !== false),
+    device: visitorDevice(head.d, ua),
     firstSeen: fs !== null && fs > 1.5e12 && fs <= now + MAX_FUTURE_MS ? fs : null,
     replay,
   };

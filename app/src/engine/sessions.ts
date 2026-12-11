@@ -33,6 +33,9 @@ export function sessionOut(r: SessionRecord): Session {
     referrer_domain: r.rf || null,
     has_replay: r.rp > 0,
     is_new: r.nw === 1,
+    city: r.gx?.ci ?? null,
+    geo: r.gx ?? null,
+    device: r.dx ?? null,
   };
 }
 

@@ -48,6 +48,7 @@ const DEFAULTS: ProjectSettings = {
   retention_days: 365,
   respect_dnt: true,
   require_consent: false,
+  store_ip: true,
 };
 
 function Row({ label, hint, htmlFor, children }: { label: string; hint?: ReactNode; htmlFor?: string; children: ReactNode }) {
@@ -207,6 +208,14 @@ function SettingsForm({ project, canEdit }: { project: Project; canEdit: boolean
             <TagInput id="ps-block-sel" value={s.block_selectors} onChange={(v) => set("block_selectors", v)} placeholder="#payment-form, iframe.chat" disabled={dis} />
           </Row>
           <ToggleRow id="ps-dnt" label="Respect Do Not Track" hint="Visitors whose browser asks not to be tracked are skipped." checked={s.respect_dnt} onChange={(v) => set("respect_dnt", v)} disabled={dis} />
+          <ToggleRow
+            id="ps-store-ip"
+            label="Store IP addresses"
+            hint="Shown on each visit. Turn off to keep only the city and network. If you keep them, mention it in your privacy policy."
+            checked={s.store_ip !== false}
+            onChange={(v) => set("store_ip", v)}
+            disabled={dis}
+          />
           <ToggleRow id="ps-consent" label="Wait for consent" hint="Tracking starts only after your cookie banner calls InsightFlow's consent function." checked={s.require_consent} onChange={(v) => set("require_consent", v)} disabled={dis} />
         </CardContent>
       </Card>

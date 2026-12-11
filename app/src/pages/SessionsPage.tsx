@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { shortPlace } from "@/features/sessions/labels";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
@@ -28,7 +29,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { SimpleSelect } from "@/components/ui/select";
 import {
   channelLabel,
-  countryName,
   eventLabel,
   fmtDateTime,
   fmtDuration,
@@ -478,7 +478,7 @@ export default function SessionsPage() {
                 <DeviceIcon type={r.device_type} className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 truncate">
                   <div>{[r.browser, r.os].filter(Boolean).join(" on ") || "Unknown"}</div>
-                  <div className="text-[12.5px] text-muted-foreground">{countryName(r.country)}</div>
+                  <div className="text-[12.5px] text-muted-foreground">{shortPlace(r)}</div>
                 </div>
               </div>
             ),

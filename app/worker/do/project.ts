@@ -21,7 +21,7 @@ import {
   type SessionRecord,
 } from "../../shared/model";
 import { storeStub } from "../projects-cache";
-import { applyEvent, finishSession, markReplay, newSession } from "./sessionize";
+import { applyEvent, fillDetails, finishSession, markReplay, newSession } from "./sessionize";
 import type { CleanEvent, IngestBatch, IngestResult, OpenSessionState, ProjectConfig, StoreApply } from "./types";
 
 const FLUSH_MS = 60_000;
@@ -208,6 +208,7 @@ export class ProjectDO extends DurableObject<Env> {
       if (applyEvent(st, ev, heatOf(day), settings.replay_enabled)) {
         accepted++;
         st.dirty = true;
+        if (!touched.has(st)) fillDetails(st.rec, b);
         touched.add(st);
         lastUrl = ev.url;
         this.addDay(day);

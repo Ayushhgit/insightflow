@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SimpleSelect } from "@/components/ui/select";
 import { CodeBlock } from "@/components/common/CopyButton";
+import { AgentSetup } from "@/features/install/AgentSetup";
 import { ErrorState, LoadingRows } from "@/components/common/StateViews";
 import { FormError } from "./auth/AuthLayout";
 import { fmtInt, fmtRelative } from "@/lib/format";
@@ -224,6 +225,7 @@ export function InstallStep({ projectId, onDone }: { projectId: string; onDone?:
 
   return (
     <div className="space-y-4">
+      <AgentSetup domain={p.domain} publicKey={p.public_key} snippet={p.snippet} />
       <Card>
         <CardHeader className="flex-col items-start">
           <CardTitle className="text-[17px]">Add the snippet to {p.domain}</CardTitle>

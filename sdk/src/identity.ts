@@ -134,6 +134,11 @@ export class Identity {
     return this.session?.id ?? this.touch();
   }
 
+  /** The current session's number for this visitor in this browser (1 = first visit). */
+  get visitNumber(): number {
+    return this.session?.index ?? 1;
+  }
+
   /** True during the visitor's first-ever session. */
   get firstSession(): boolean {
     return (this.session?.index ?? 1) === 1 && (this.isNewVisitor || this.store.get("seen") !== "1");

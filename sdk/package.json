@@ -3,6 +3,24 @@
   "version": "0.1.0",
   "description": "InsightFlow website analytics tracker: pageviews, engagement, clicks, scroll, frustration signals, web vitals and session replay.",
   "license": "MIT",
+  "homepage": "https://insightflow.psnlink.workers.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ayushhgit/insightflow.git",
+    "directory": "sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/Ayushhgit/insightflow/issues"
+  },
+  "keywords": [
+    "analytics",
+    "web-analytics",
+    "session-replay",
+    "heatmaps",
+    "web-vitals",
+    "tracker",
+    "privacy"
+  ],
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
@@ -15,13 +33,19 @@
     }
   },
   "files": [
-    "dist"
+    "dist/index.mjs",
+    "dist/index.mjs.map",
+    "dist/index.cjs",
+    "dist/index.cjs.map",
+    "dist/types",
+    "README.md"
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "node build.mjs && tsc -p tsconfig.json --emitDeclarationOnly",
+    "build": "node build.mjs && tsc -p tsconfig.json --emitDeclarationOnly && node fix-dts.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepublishOnly": "npm run build && npm test"
   },
   "dependencies": {
     "web-vitals": "^6.2.3"
@@ -31,5 +55,8 @@
     "jsdom": "^31.0.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

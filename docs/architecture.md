@@ -66,6 +66,16 @@ It holds ids (session, visitor, user), times, engaged time, whether the visitor 
 offset, engaged time, scroll depth, fold, page height, Web Vitals, load timings), custom events with properties,
 errors, failed resources, rage/dead click elements, and forms started/submitted.
 
+Each record also carries the visitor's details, shown on the session page:
+
+- `gx`, from Cloudflare's lookup of the connecting IP: IP address (unless the site turns "Store IP addresses" off),
+  city, region, postal code, the city's coordinates, timezone, network owner and AS number, continent, and a flag
+  when the network belongs to a hosting, cloud or VPN provider.
+- `dx`, from the tracker: screen and window size, pixel ratio, colour depth, GPU (WebGL renderer), CPU cores,
+  memory, touch points, languages, timezone, dark mode, reduced motion, connection type and speed, visit number, and
+  in Chromium browsers the client hints (device model, OS version, architecture, full browser version). Browser and
+  OS versions from the user agent are kept as a fallback. The first value seen for each field wins.
+
 Its exact shape is `SessionRecord` in `app/shared/model.ts`.
 
 Heatmap data is kept separately because it is large and only needed on the heatmap page: per page and device,

@@ -71,6 +71,18 @@ describe("Tracker", () => {
     expect(Math.abs(start - Date.now())).toBeLessThan(60_000);
   });
 
+  it("sends device details with event uploads", async () => {
+    const { uploads } = setup();
+    const t = new Tracker();
+    t.init({ projectId: "if_test", apiHost: "https://api.test" });
+    await started(t);
+    await t.flush();
+    const d = uploads[0].head.d;
+    expect(d).toMatchObject({ vn: 1, cs: expect.stringMatching(/^(dark|light)$/) });
+    expect(d.vp).toMatch(/^\d+x\d+$/);
+    expect(typeof d.tz).toBe("string");
+  });
+
   it("uses cached settings on the next page load", async () => {
     setup({ replay_enabled: false, sample_rate: 1 });
     const a = new Tracker();

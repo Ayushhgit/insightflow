@@ -16,6 +16,8 @@ const FLUSH_MS = 5000;
 const MAX_EVENTS = 500;
 const MAX_SESSION_CHUNKS = 2000;
 const CHECKOUT_MS = 10 * 60 * 1000;
+/** Wait this long after a route change, so the new page has rendered, before snapshotting it. */
+const ROUTE_SNAPSHOT_MS = 800;
 
 let stopFn: (() => void) | undefined;
 let buffer: unknown[] = [];
@@ -89,8 +91,25 @@ function start(o: StartOpts): void {
   const onPageHide = () => flush(currentSession, "unload");
   document.addEventListener("visibilitychange", onHide);
   window.addEventListener("pagehide", onPageHide);
+  // In-app navigation: once the new route has rendered, take a full snapshot tagged with its URL. Heatmaps use it as
+  // the page picture, and the replay can seek to it.
+  let lastPath = location.pathname;
+  let routeTimer: ReturnType<typeof setTimeout> | null = null;
+  const onRoute = () => {
+    if (routeTimer) clearTimeout(routeTimer);
+    routeTimer = setTimeout(() => {
+      routeTimer = null;
+      if (location.pathname === lastPath) return;
+      lastPath = location.pathname;
+      rec?.snapshot();
+    }, ROUTE_SNAPSHOT_MS);
+  };
+  const routeEvents = ["popstate", "hashchange", "if:locationchange"];
+  for (const t of routeEvents) window.addEventListener(t, onRoute);
   stopFn = () => {
     clearInterval(checkout);
+    if (routeTimer) clearTimeout(routeTimer);
+    for (const t of routeEvents) window.removeEventListener(t, onRoute);
     document.removeEventListener("visibilitychange", onHide);
     window.removeEventListener("pagehide", onPageHide);
     rec?.stop();

@@ -76,10 +76,16 @@ function concat(parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
-async function ingest(key: string, vid: string, events: unknown[], opts: { rs?: string; frames?: Uint8Array[]; ua?: string; headers?: Record<string, string> } = {}) {
-  const head = JSON.stringify({ k: key, v: vid, t: Date.now(), tz: "Asia/Kolkata", rs: opts.rs, e: events });
+async function ingest(
+  key: string,
+  vid: string,
+  events: unknown[],
+  opts: { rs?: string; frames?: Uint8Array[]; ua?: string; headers?: Record<string, string>; d?: unknown; cf?: Record<string, unknown> } = {},
+) {
+  const head = JSON.stringify({ k: key, v: vid, t: Date.now(), tz: "Asia/Kolkata", d: opts.d, rs: opts.rs, e: events });
   const payload = concat([new TextEncoder().encode(head + "\n"), ...(opts.frames ?? [])]);
-  return api("/i", { method: "POST", body: payload, headers: { "Content-Type": "text/plain", "User-Agent": opts.ua ?? CHROME, ...opts.headers } });
+  const headers = new Headers({ "Content-Type": "text/plain", "User-Agent": opts.ua ?? CHROME, ...opts.headers });
+  return exports.default.fetch(new Request(ORIGIN + "/i", { method: "POST", body: payload, headers, cf: opts.cf } as RequestInit));
 }
 
 async function dayFile(token: string, projectId: string, day: string) {
@@ -367,6 +373,41 @@ describe("ingest", () => {
     await evictAllDurableObjects();
     expect(await replayBytes()).toEqual(concat([f0, f1]));
     expect(await clicks()).toBe(1);
+  });
+
+  it("records location, network and device details, and drops the IP when the site asks", async () => {
+    const a = await account();
+    const p = await project(a.token, a.orgId);
+    const vid = crypto.randomUUID();
+    const t0 = Date.now() - 4000;
+    const sid = sidAt(t0);
+    const cf = { country: "IN", city: "Bengaluru", region: "Karnataka", postalCode: "560001", latitude: "12.97194", longitude: "77.59369", timezone: "Asia/Kolkata", asn: 24560, asOrganization: "Bharti Airtel", continent: "AS" };
+    const d = { sc: "1920x1080", vp: "1280x720", dpr: 1.5, cd: 24, cpu: 8, mem: 8, tp: 0, ln: "en-IN", lns: "en-IN,en,hi", tz: "Asia/Kolkata", cs: "dark", net: "4g", dl: 10, rtt: 50, vn: 3, ck: 1, bogus: "x", sc2: 1 };
+    await body(await ingest(p.public_key, vid, [ev("$pageview", sid, t0)], { d, cf, headers: { "CF-Connecting-IP": "203.0.113.7" } }));
+    // The GPU and client hints arrive with a later upload; bad values are dropped, first values win.
+    const later = { gpu: "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x2504) Direct3D11 vs_5_0 ps_5_0, D3D11)", mdl: "x".repeat(500), osv: "15.0.0", sc: "999x999", cpu: "lots", dpr: 99 };
+    await body(await ingest(p.public_key, vid, [ev("$click", sid, t0 + 500, { pr: { selector: "a" } })], { d: later, cf, headers: { "CF-Connecting-IP": "203.0.113.7" } }));
+
+    const rec = (await dayFile(a.token, p.id, dayOf(t0))).sessions.find((s) => s.id === sid)!;
+    expect(rec.gx).toEqual({ ip: "203.0.113.7", ci: "Bengaluru", rg: "Karnataka", pc: "560001", la: 12.972, lo: 77.594, tz: "Asia/Kolkata", isp: "Bharti Airtel", asn: 24560, ct: "AS" });
+    expect(rec.dx).toMatchObject({ sc: "1920x1080", vp: "1280x720", dpr: 1.5, cpu: 8, mem: 8, cs: "dark", vn: 3, osv: "15.0.0", ubv: "131", uosv: "10.0" });
+    expect(rec.dx!.gpu).toContain("RTX 3060");
+    expect(rec.dx!.mdl).toHaveLength(80);
+    expect(rec.dx).not.toHaveProperty("bogus");
+
+    // Saved records keep the details.
+    await projectStub(env, p.id).flushAll();
+    expect((await dayFile(a.token, p.id, dayOf(t0))).sessions.find((s) => s.id === sid)!.gx!.ci).toBe("Bengaluru");
+
+    // Hosting networks are flagged; with "Store IP addresses" off the IP is not kept.
+    await body(await api(`/api/projects/${p.id}`, { method: "PATCH", token: a.token, body: JSON.stringify({ settings: { store_ip: false } }) }));
+    const sid2 = sidAt(Date.now());
+    await body(await ingest(p.public_key, crypto.randomUUID(), [ev("$pageview", sid2, Date.now())], { cf: { ...cf, asOrganization: "DigitalOcean, LLC" }, headers: { "CF-Connecting-IP": "198.51.100.9" } }));
+    const rec2 = (await dayFile(a.token, p.id, dayOf(Date.now()))).sessions.find((s) => s.id === sid2)!;
+    expect(rec2.gx).toMatchObject({ ci: "Bengaluru", dc: 1 });
+    expect(rec2.gx).not.toHaveProperty("ip");
+    const settings = (await body(await api(`/api/projects/${p.id}`, { token: a.token }))).settings;
+    expect(settings.store_ip).toBe(false);
   });
 
   it("reopens a saved session when a late event arrives", async () => {

@@ -1,4 +1,4 @@
-import type { DeviceType, HeatPart, LogEvent, ProjectSettings, Props, SessionRecord } from "../../shared/model";
+import type { DeviceType, HeatPart, LogEvent, ProjectSettings, Props, SessionRecord, VisitorDevice, VisitorGeo } from "../../shared/model";
 
 /** An event after validation and enrichment by the Worker. */
 export interface CleanEvent {
@@ -33,6 +33,10 @@ export interface IngestBatch {
   events: CleanEvent[];
   ua: { browser: string; os: string; device: DeviceType };
   country: string;
+  /** IP location and network, and device details, for the sessions in this upload. */
+  /** Optional: a Worker from before Dec 2026 may still send uploads during a deploy. */
+  geo?: VisitorGeo;
+  device?: VisitorDevice | null;
   /** Visitor first-seen time reported by the tracker. */
   firstSeen: number | null;
   /** Replay frames for one session, still framed as [u32 index][u32 length][gzip bytes]... */

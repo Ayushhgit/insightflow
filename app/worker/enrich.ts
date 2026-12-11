@@ -15,7 +15,30 @@ export interface UAInfo {
   os: string;
   device: DeviceType;
   bot: boolean;
+  /** Browser version ("131", "18.1") and OS version ("14", "18.1", "10.0" for Windows NT 10) from the user agent. */
+  browserVersion: string;
+  osVersion: string;
 }
+
+const BROWSER_VERSION: Record<string, RegExp> = {
+  Edge: /edg(?:e|a|ios)?\/(\d+)/i,
+  Opera: /(?:opr|opera)[\/ ](\d+)/i,
+  "Samsung Internet": /samsungbrowser\/(\d+(?:\.\d+)?)/i,
+  "UC Browser": /ucbrowser\/(\d+(?:\.\d+)?)/i,
+  "Yandex Browser": /yabrowser\/(\d+)/i,
+  Vivaldi: /vivaldi\/(\d+(?:\.\d+)?)/i,
+  Firefox: /(?:firefox|fxios)\/(\d+)/i,
+  Chrome: /(?:chrome|crios|chromium)\/(\d+)/i,
+  Safari: /version\/(\d+(?:\.\d+)?)/i,
+  "Internet Explorer": /(?:msie |rv:)(\d+)/i,
+};
+
+const OS_VERSION: Record<string, RegExp> = {
+  Windows: /windows nt (\d+\.\d+)/i,
+  iOS: /(?:iphone|cpu) os (\d+(?:_\d+)?)/i,
+  Android: /android (\d+(?:\.\d+)?)/i,
+  "Mac OS X": /mac os x (\d+[._]\d+)/i,
+};
 
 const BROWSERS: [RegExp, string][] = [
   [/edg(e|a|ios)?\//i, "Edge"],
@@ -50,7 +73,9 @@ export function parseUA(ua: string): UAInfo {
   const browser = BROWSERS.find(([re]) => re.test(ua))?.[1] ?? "Other";
   const os = OSES.find(([re]) => re.test(ua))?.[1] ?? "Other";
   const device: DeviceType = TABLET_RE.test(ua) ? "tablet" : MOBILE_RE.test(ua) ? "mobile" : "desktop";
-  const info = { browser, os, device, bot: BOT_RE.test(ua) };
+  const browserVersion = BROWSER_VERSION[browser]?.exec(ua)?.[1] ?? "";
+  const osVersion = (OS_VERSION[os]?.exec(ua)?.[1] ?? "").replace(/_/g, ".");
+  const info = { browser, os, device, bot: BOT_RE.test(ua), browserVersion, osVersion };
   if (uaCache.size > 2000) uaCache.clear();
   uaCache.set(ua, info);
   return info;
@@ -128,4 +153,12 @@ export function hostAllowed(host: string, allowed: string[]): boolean {
   const h = host.toLowerCase();
   if (h === "localhost" || h === "127.0.0.1") return list.includes("localhost");
   return list.some((d) => h === d || h.endsWith("." + d));
+}
+
+// Networks of hosting, cloud and VPN providers. Visits from them are often bots, scrapers or people on a VPN.
+const HOSTING_RE =
+  /amazon|aws|google cloud|microsoft azure|azure|digitalocean|linode|akamai|ovh|hetzner|vultr|choopa|contabo|oracle cloud|alibaba|tencent cloud|m247|datacamp|leaseweb|hostinger|scaleway|packethub|nordvpn|expressvpn|proton|mullvad|surfshark|cdn77|zenlayer|hostroyale|colocrossing|psychz|quadranet|g-core|gcore|stark industries|cloudflare warp/i;
+
+export function isHostingNetwork(org: string): boolean {
+  return HOSTING_RE.test(org);
 }

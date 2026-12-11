@@ -141,7 +141,8 @@ test.describe.serial("visitor simulation", () => {
     sessions.spa = await page.evaluate(() => (window as any).InsightFlow.getSessionId());
     for (const r of ["/app/routes", "/app/gear", "/app/weather"]) {
       await page.click(`[data-route="${r}"]`);
-      await page.waitForTimeout(300);
+      // Long enough for the recorder's after-navigation snapshot (heatmap page picture).
+      await page.waitForTimeout(1200);
     }
     await page.goBack();
     await page.waitForTimeout(300);
@@ -271,6 +272,10 @@ test.describe.serial("backend verification", () => {
     expect(scroll.buckets.find((b) => b.depth_pct === 50)!.reached_pct).toBe(100);
     const move = await a.movement("/blog.html", "desktop");
     expect(move.total_points).toBeGreaterThan(0);
+    // A page reached by in-app navigation still gets a page picture, taken by the recorder after the route change.
+    const spa = await a.snapshot("/app/routes", "desktop");
+    expect(spa.session_id).toBe(sessions.spa);
+    expect(JSON.stringify(spa.events)).toContain("/app/routes");
   });
 
   test("session replay is recorded, reassembles, and masks sensitive input", async () => {
