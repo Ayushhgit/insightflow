@@ -19,10 +19,10 @@ export function CohortGrid({ data, mode = "pct" }: { data: RetentionResponse; mo
     let num = 0;
     let den = 0;
     for (const c of cohorts) {
-      if (c.values && c.values.length > k && c.size > 0) {
-        num += c.values[k];
-        den += c.size;
-      }
+      const v = c.values?.[k];
+      if (v === undefined || v === null || !c.size) continue;
+      num += v;
+      den += c.size;
     }
     return den > 0 ? (num / den) * 100 : null;
   });
@@ -46,8 +46,12 @@ export function CohortGrid({ data, mode = "pct" }: { data: RetentionResponse; mo
             <td className="whitespace-nowrap px-2 py-2">All cohorts</td>
             <td className="px-2 py-2 text-right">{fmtInt(cohorts.reduce((a, c) => a + (c.size || 0), 0))}</td>
             {avg.map((a, k) => (
-              <td key={k} className="rounded-[4px] bg-secondary px-2 py-2 text-center">
-                {a === null ? "—" : fmtPct(a, 0)}
+              <td
+                key={k}
+                className={cn("rounded-[4px] px-2 py-2 text-center", a !== null && "bg-secondary")}
+                aria-label={a === null ? "Not reached yet" : undefined}
+              >
+                {a === null ? null : fmtPct(a, 0)}
               </td>
             ))}
           </tr>

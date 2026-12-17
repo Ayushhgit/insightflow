@@ -14,6 +14,11 @@ export interface AppOptions {
   platform?: string;
   /** electron, tauri, capacitor, cordova… Detected when left out. */
   framework?: string;
+  /**
+   * When the app was started, in milliseconds since 1970 (Electron: `process.getCreationTime()` in the main process). The
+   * start time then counts from there; without it, from the moment the window began to load.
+   */
+  startedAt?: number;
 }
 
 /** The app as the upload describes it. */
@@ -57,6 +62,30 @@ function detectShell(ua: string): { fw: string; pl?: string } | null {
   }
   if (tauri) return { fw: "tauri" };
   return { fw: electron ? "electron" : w.nw ? "nwjs" : "webview" };
+}
+
+const FIRST_PAINT = "first-contentful-paint";
+/** A window that has not been painted by now is hidden, and how long it took says nothing about the app. */
+const PAINT_WAIT_MS = 10_000;
+
+/** Calls back with the time from opening the window to its first paint, or with nothing when that is not known. */
+export function firstPaint(then: (ms?: number) => void): void {
+  const known = performance.getEntriesByName?.(FIRST_PAINT)[0];
+  if (known) return then(known.startTime);
+  if (typeof PerformanceObserver === "undefined" || !PerformanceObserver.supportedEntryTypes?.includes("paint")) return then();
+  let waiting = true;
+  const done = (ms?: number) => {
+    if (!waiting) return;
+    waiting = false;
+    observer.disconnect();
+    then(ms);
+  };
+  const observer = new PerformanceObserver((list) => {
+    const paint = list.getEntriesByName(FIRST_PAINT)[0];
+    if (paint) done(paint.startTime);
+  });
+  observer.observe({ type: "paint", buffered: true });
+  setTimeout(done, PAINT_WAIT_MS);
 }
 
 let app: AppInfo | null = null;

@@ -2,17 +2,10 @@ import type { ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 import type { Session } from "@/api/types";
 import { CopyButton } from "@/components/common/CopyButton";
-import { fmtDateTime, fmtInt } from "@/lib/format";
-import {
-  browserLabel,
-  connectionLabel,
-  deviceLabel,
-  gpuLabel,
-  localTimeAt,
-  mapUrl,
-  osLabel,
-  placeLabel,
-} from "./labels";
+import { languageLabel, modelLabel, osLabel } from "@/lib/device";
+import { fmtDateTime, fmtInt, fmtMs } from "@/lib/format";
+import type { Terms } from "@/lib/terms";
+import { browserLabel, connectionLabel, deviceLabel, frameworkLabel, gpuLabel, installerLabel, localTimeAt, mapUrl, placeLabel } from "./labels";
 
 type Row = [string, ReactNode | null | undefined];
 
@@ -34,10 +27,14 @@ function Group({ title, rows }: { title: string; rows: Row[] }) {
   );
 }
 
+/** "English (India), Hindi" for "en-IN,hi-IN". */
+const languagesLabel = (codes: string | undefined) => (codes ? [...new Set(codes.split(",").map((c) => languageLabel(c.trim())))].join(", ") : null);
+
 /** Everything known about one visit: what happened, where it came from, and the device it was on. */
-export function VisitorDetails({ s, sessionId }: { s: Session; sessionId: string }) {
+export function VisitorDetails({ s, sessionId, t }: { s: Session; sessionId: string; t: Terms }) {
   const g = s.geo;
   const d = s.device;
+  const app = s.app;
   const tz = g?.tz ?? d?.tz;
   const local = localTimeAt(s.start, tz);
   const legacy = !g && !d;
@@ -51,20 +48,38 @@ export function VisitorDetails({ s, sessionId }: { s: Session; sessionId: string
       )}
       <div className="grid gap-5 lg:grid-cols-2">
         <Group
-          title="Visit"
+          title={app ? "Session" : "Visit"}
           rows={[
-            ["Visitor", s.is_new ? "New visitor" : d?.vn ? `Returning, visit #${fmtInt(d.vn)}` : "Returning visitor"],
-            ["Landed on", <span className="break-all">{s.entry_url ?? s.entry_path ?? "—"}</span>],
-            ["Left from", <span className="break-all">{s.exit_url ?? s.exit_path ?? "—"}</span>],
+            [t.Visitor, s.is_new ? `New ${t.visitor}` : d?.vn ? `Returning, ${t.visit} #${fmtInt(d.vn)}` : `Returning ${t.visitor}`],
+            [
+              app ? "Opened on" : "Landed on",
+              <span className="break-all">{app ? t.pageName(s.entry_path) : (s.entry_url ?? s.entry_path ?? "—")}</span>,
+            ],
+            ["Left from", <span className="break-all">{app ? t.pageName(s.exit_path) : (s.exit_url ?? s.exit_path ?? "—")}</span>],
+            ["Time to start", s.start_ms === null ? null : fmtMs(s.start_ms)],
             ["Started", fmtDateTime(s.start)],
             ["Their local time", local ? `${local} (${tz})` : null],
             ["Ended", fmtDateTime(s.end)],
-            ["Clicks", fmtInt(s.clicks)],
+            [t.Clicks, fmtInt(s.clicks)],
             ["Signed-in user", s.user_id ?? "Not identified"],
-            ["Visitor ID", <span className="break-all font-mono text-[12px]">{s.visitor_id}</span>],
+            [`${t.Visitor} ID`, <span className="break-all font-mono text-[12px]">{s.visitor_id}</span>],
             ["Session ID", <span className="break-all font-mono text-[12px]">{sessionId}</span>],
           ]}
         />
+        {app && (
+          <Group
+            title="App"
+            rows={[
+              ["Version", app.v ? `${app.v}${app.b ? ` (build ${app.b})` : ""}` : app.b ? `Build ${app.b}` : null],
+              ["Installed from", installerLabel(app)],
+              ["App ID", app.id ? <span className="break-all font-mono text-[12.5px]">{app.id}</span> : null],
+              ["Built with", frameworkLabel(app)],
+              ["Model", modelLabel(d) || null],
+              ["Emulator", d?.emu ? "Yes, not a real device" : null],
+              ["Crashes", s.crashes ? fmtInt(s.crashes) : null],
+            ]}
+          />
+        )}
         <Group
           title="Location and network"
           rows={[
@@ -95,6 +110,7 @@ export function VisitorDetails({ s, sessionId }: { s: Session; sessionId: string
               ) : null,
             ],
             ["Network", g?.isp ? `${g.isp}${g.asn ? ` (AS${g.asn})` : ""}` : null],
+            ["Mobile carrier", d?.car ?? null],
             ["Network type", g?.dc ? "Hosting, cloud or VPN provider: may be a bot or someone on a VPN" : null],
           ]}
         />
@@ -102,13 +118,15 @@ export function VisitorDetails({ s, sessionId }: { s: Session; sessionId: string
           title="Device"
           rows={[
             ["Device", deviceLabel(s.device_type, d)],
-            ["Operating system", osLabel(s.os, d)],
-            ["Browser", browserLabel(s.browser, d)],
+            ["Operating system", `${osLabel(s.os, d, !!app)}${d?.api ? ` (API level ${d.api})` : ""}`],
+            // In an app the browser field holds the app's version; only web apps run in one.
+            ["Browser", app ? (d?.bv ?? null) : browserLabel(s.browser, d)],
             ["Screen", d?.sc ? `${d.sc.replace("x", " × ")}${d.dpr ? ` at ${d.dpr}x` : ""}` : null],
-            ["Browser window", d?.vp ? d.vp.replace("x", " × ") : null],
+            [app ? "App window" : "Browser window", d?.vp && !(app && d.vp === d.sc) ? d.vp.replace("x", " × ") : null],
             ["Touch screen", d?.tp !== undefined ? (d.tp > 0 ? `Yes (${d.tp} touch points)` : "No") : null],
             ["Theme", d?.cs ? (d.cs === "dark" ? "Dark mode" : "Light mode") + (d.rm ? ", reduced motion" : "") : null],
-            ["Languages", d?.lns ?? d?.ln ?? null],
+            ["Text size", d?.fsz && d.fsz !== 1 ? `${Math.round(d.fsz * 100)}% of normal` : null],
+            ["Languages", languagesLabel(d?.lns ?? d?.ln)],
           ]}
         />
         <Group
@@ -117,7 +135,8 @@ export function VisitorDetails({ s, sessionId }: { s: Session; sessionId: string
             ["Graphics", gpuLabel(d)],
             ["Graphics vendor", d?.gv ?? null],
             ["CPU cores", d?.cpu ? String(d.cpu) : null],
-            ["Memory", d?.mem ? `${d.mem} GB or more` : null],
+            ["Memory", d?.mem ? `${d.mem} GB${app && !d.bv ? "" : " or more"}` : null],
+            ["Battery", d?.bt !== undefined ? `${d.bt}%${d.bc ? ", charging" : ""}` : null],
             ["Architecture", d?.arch ?? null],
             ["Colour depth", d?.cd ? `${d.cd}-bit` : null],
             ["Connection", connectionLabel(d)],
@@ -126,7 +145,7 @@ export function VisitorDetails({ s, sessionId }: { s: Session; sessionId: string
         />
       </div>
       <p className="text-[12.5px] text-muted-foreground">
-        Location comes from the IP address and is accurate to the city at best; the map point is the city’s, not the visitor’s.
+        Location comes from the IP address and is accurate to the city at best; the map point is the city’s, not the {t.visitor}’s.
       </p>
     </div>
   );

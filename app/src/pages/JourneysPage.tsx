@@ -3,6 +3,7 @@ import { ArrowRight, X } from "lucide-react";
 import { analyticsApi } from "@/api/endpoints";
 import type { JourneysResponse } from "@/api/types";
 import { useScopedQuery } from "@/hooks/useScopedQuery";
+import { useTerms } from "@/hooks/useTerms";
 import { PageHeader, SectionTitle } from "@/components/common/PageHeader";
 import { DataTable } from "@/components/common/DataTable";
 import { BarList } from "@/components/common/BarList";
@@ -11,14 +12,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { fmtInt, plural } from "@/lib/format";
+import type { Terms } from "@/lib/terms";
 import { arr, cn } from "@/lib/utils";
 
-const ORDINAL = ["First page", "Second page", "Third page", "Fourth page", "Fifth page"];
+const ORDINAL = ["First", "Second", "Third", "Fourth", "Fifth"];
 
-function pageName(p: string) {
-  if (p === "/") return "Home page";
-  return p;
-}
+const pageName = (p: string, words: Terms) => (words.kind === "web" && p === "/" ? "Home page" : words.pageName(p));
 
 interface FlowNode {
   id: number;
@@ -48,7 +47,13 @@ function layoutFlow(s: JourneysResponse["sankey"] | undefined) {
     return { id, step: m ? Number(m[1]) - 1 : 0, page: m ? m[2] : String(n?.name ?? ""), value: 0, y: 0, h: 0 };
   });
   const links = arr(s?.links).filter(
-    (l) => Number.isInteger(l?.source) && Number.isInteger(l?.target) && nodes[l.source] && nodes[l.target] && l.value > 0 && nodes[l.target].step > nodes[l.source].step,
+    (l) =>
+      Number.isInteger(l?.source) &&
+      Number.isInteger(l?.target) &&
+      nodes[l.source] &&
+      nodes[l.target] &&
+      l.value > 0 &&
+      nodes[l.target].step > nodes[l.source].step,
   );
   const inSum = new Map<number, number>();
   const outSum = new Map<number, number>();
@@ -63,7 +68,7 @@ function layoutFlow(s: JourneysResponse["sankey"] | undefined) {
     used.filter((n) => n.step === i).sort((a, b) => (a.page === "Other" ? 1 : b.page === "Other" ? -1 : b.value - a.value)),
   );
   const maxTotal = Math.max(1, ...columns.map((c) => c.reduce((a, n) => a + n.value, 0)));
-  const unit = Math.max(6, Math.min(48, 300 / maxTotal));
+  const unit = Math.min(48, 320 / maxTotal);
   const GAP = 10;
   const MIN_H = 40;
   let height = 0;
@@ -87,7 +92,7 @@ function layoutFlow(s: JourneysResponse["sankey"] | undefined) {
   const sorted = [...links].sort((a, b) => byId.get(a.target)!.y - byId.get(b.target)!.y || byId.get(a.source)!.y - byId.get(b.source)!.y);
   const flow: FlowLink[] = sorted.map((l) => {
     // Ribbons are drawn thinner than the blocks they join so the blocks stay legible.
-    const w = l.value * unit * 0.5;
+    const w = Math.max(1, l.value * unit * 0.5);
     const sy = outOff.get(l.source)!;
     outOff.set(l.source, sy + w);
     const ty = inOff.get(l.target)!;
@@ -97,7 +102,16 @@ function layoutFlow(s: JourneysResponse["sankey"] | undefined) {
   return { columns, links: flow, byId, steps, height: Math.max(height, MIN_H) };
 }
 
-function JourneyFlow({ sankey, focus, onFocus }: { sankey: JourneysResponse["sankey"] | undefined; focus: string | null; onFocus: (p: string) => void }) {
+function JourneyFlow({
+  sankey,
+  focus,
+  onFocus,
+}: {
+  sankey: JourneysResponse["sankey"] | undefined;
+  focus: string | null;
+  onFocus: (p: string) => void;
+}) {
+  const words = useTerms();
   const flow = useMemo(() => layoutFlow(sankey), [sankey]);
   const [hover, setHover] = useState<number | null>(null);
   if (!flow.links.length) return null;
@@ -110,12 +124,12 @@ function JourneyFlow({ sankey, focus, onFocus }: { sankey: JourneysResponse["san
   const active = (l: FlowLink) => hover === null || l.source === hover || l.target === hover;
 
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto p-px">
       <div style={{ minWidth: Math.max(560, n * 190) }}>
         <div className="relative mb-2 h-5">
           {Array.from({ length: n }).map((_, i) => (
             <div key={i} className="absolute text-[12.5px] text-muted-foreground" style={{ left: pct(x(i)), width: pct(colW) }}>
-              {ORDINAL[i] ?? `Page ${i + 1}`}
+              {ORDINAL[i] ? `${ORDINAL[i]} ${words.page}` : `${words.Page} ${i + 1}`}
             </div>
           ))}
         </div>
@@ -137,14 +151,17 @@ function JourneyFlow({ sankey, focus, onFocus }: { sankey: JourneysResponse["san
                   fillOpacity={active(l) ? (hover === null ? 0.14 : 0.3) : 0.04}
                   className="transition-[fill-opacity] duration-150"
                 >
-                  <title>{`${pageName(s.page)} → ${pageName(t.page)}: ${plural(l.value, "session")}`}</title>
+                  <title>{`${pageName(s.page, words)} → ${pageName(t.page, words)}: ${plural(l.value, "session")}`}</title>
                 </path>
               );
             })}
           </svg>
           {flow.columns.flat().map((node) => {
             const isFocus = focus !== null && node.page === focus;
-            const dim = hover !== null && hover !== node.id && !flow.links.some((l) => (l.source === hover && l.target === node.id) || (l.target === hover && l.source === node.id));
+            const dim =
+              hover !== null &&
+              hover !== node.id &&
+              !flow.links.some((l) => (l.source === hover && l.target === node.id) || (l.target === hover && l.source === node.id));
             return (
               <button
                 key={node.id}
@@ -155,7 +172,11 @@ function JourneyFlow({ sankey, focus, onFocus }: { sankey: JourneysResponse["san
                 onFocus={() => setHover(node.id)}
                 onBlur={() => setHover(null)}
                 onClick={() => onFocus(node.page)}
-                title={node.page === "Other" ? "Less common pages, grouped" : `${node.page}: ${plural(node.value, "session")}. Select to see what happens around this page.`}
+                title={
+                  node.page === "Other"
+                    ? `Less common ${words.pages}, grouped`
+                    : `${words.pageName(node.page)}: ${plural(node.value, "session")}. Select to see what happens around this ${words.page}.`
+                }
                 className={cn(
                   "absolute flex flex-col justify-center overflow-hidden rounded-md border-l-[3px] bg-card px-2.5 text-left shadow-[0_0_0_1px_var(--border)] transition-opacity",
                   node.page === "Other" ? "cursor-default border-l-muted-foreground/40" : "cursor-pointer border-l-primary hover:bg-accent/50",
@@ -165,7 +186,7 @@ function JourneyFlow({ sankey, focus, onFocus }: { sankey: JourneysResponse["san
                 style={{ left: pct(x(node.step)), width: pct(colW), top: node.y, height: node.h }}
               >
                 <span className={cn("truncate text-[13.5px] font-medium leading-tight", node.page === "Other" && "text-muted-foreground")}>
-                  {node.page === "Other" ? "Other pages" : pageName(node.page)}
+                  {node.page === "Other" ? `Other ${words.pages}` : pageName(node.page, words)}
                 </span>
                 <span className="text-[12px] leading-tight text-muted-foreground tabular">{plural(node.value, "session")}</span>
               </button>
@@ -178,6 +199,7 @@ function JourneyFlow({ sankey, focus, onFocus }: { sankey: JourneysResponse["san
 }
 
 function PathTrail({ path, onFocus }: { path: string[]; onFocus: (p: string) => void }) {
+  const words = useTerms();
   return (
     <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
       {path.map((p, i) => (
@@ -190,9 +212,9 @@ function PathTrail({ path, onFocus }: { path: string[]; onFocus: (p: string) => 
               e.stopPropagation();
               onFocus(p);
             }}
-            title={`See what happens around ${p}`}
+            title={`See what happens around ${words.pageName(p)}`}
           >
-            {pageName(p)}
+            {pageName(p, words)}
           </button>
         </span>
       ))}
@@ -201,6 +223,8 @@ function PathTrail({ path, onFocus }: { path: string[]; onFocus: (p: string) => 
 }
 
 export default function JourneysPage() {
+  const t = useTerms();
+  const isApp = t.kind === "app";
   const [steps, setSteps] = useState(4);
   const [focus, setFocus] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -214,7 +238,7 @@ export default function JourneysPage() {
     return [...set].filter((p) => p && !p.startsWith("("));
   }, [d]);
   const focusOn = (p: string) => {
-    setDraft(p);
+    setDraft(t.pageName(p));
     setFocus(p);
     requestAnimationFrame(() => document.getElementById("around-page")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
@@ -222,7 +246,10 @@ export default function JourneysPage() {
 
   return (
     <div>
-      <PageHeader title="Journeys" description="The routes visitors take through your site, from the page they land on." />
+      <PageHeader
+        title="Journeys"
+        description={`The routes ${t.visitors} take through your ${t.site}, from the ${t.page} they ${isApp ? "start" : "land"} on.`}
+      />
 
       {q.isError && !d ? (
         <Card>
@@ -233,11 +260,13 @@ export default function JourneysPage() {
           <Card>
             <CardHeader className="flex-wrap items-center">
               <div>
-                <CardTitle>How visitors move between pages</CardTitle>
-                <CardDescription>Hover a page to trace its routes; select it to see what happens before and after it</CardDescription>
+                <CardTitle>
+                  How {t.visitors} move between {t.pages}
+                </CardTitle>
+                <CardDescription>Hover a {t.page} to trace its routes; select it to see what happens before and after it</CardDescription>
               </div>
               <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
-                <span id="steps-label">Pages shown</span>
+                <span id="steps-label">{t.Pages} shown</span>
                 <div role="radiogroup" aria-labelledby="steps-label" className="inline-flex rounded-md bg-secondary p-0.5">
                   {[2, 3, 4, 5].map((n) => (
                     <button
@@ -261,7 +290,10 @@ export default function JourneysPage() {
               {q.isPending ? (
                 <LoadingChart height={320} />
               ) : !hasFlow ? (
-                <EmptyState title="No visits moved between pages yet" description="Routes appear once visitors view at least two pages in one visit." />
+                <EmptyState
+                  title={`No ${t.visits} moved between ${t.pages} yet`}
+                  description={`Routes appear once ${t.visitors} view at least two ${t.pages} in one ${t.visit}.`}
+                />
               ) : (
                 <JourneyFlow sankey={d?.sankey} focus={focus} onFocus={focusOn} />
               )}
@@ -270,19 +302,26 @@ export default function JourneysPage() {
 
           <section id="around-page" className="scroll-mt-6">
             <SectionTitle
-              description="Pick a page to see where visitors were just before it and where they went next."
+              description={`Pick a ${t.page} to see where ${t.visitors} were just before it and where they went next.`}
               right={
                 <form
                   className="flex items-center gap-2"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    setFocus(draft.trim() || null);
+                    setFocus(t.pagePath(draft.trim(), pageOptions) || null);
                   }}
                 >
-                  <Input aria-label="Page to look around" list="journey-pages" className="w-56" placeholder="/pricing" value={draft} onChange={(e) => setDraft(e.target.value)} />
+                  <Input
+                    aria-label={`${t.Page} to look around`}
+                    list="journey-pages"
+                    className="w-56"
+                    placeholder={isApp ? "Checkout" : "/pricing"}
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                  />
                   <datalist id="journey-pages">
                     {pageOptions.map((p) => (
-                      <option key={p} value={p} />
+                      <option key={p} value={t.pageName(p)} />
                     ))}
                   </datalist>
                   <Button type="submit" variant="outline" disabled={!draft.trim()}>
@@ -293,7 +332,7 @@ export default function JourneysPage() {
                       type="button"
                       variant="ghost"
                       size="icon"
-                      aria-label="Clear page"
+                      aria-label={`Clear ${t.page}`}
                       onClick={() => {
                         setFocus(null);
                         setDraft("");
@@ -305,7 +344,7 @@ export default function JourneysPage() {
                 </form>
               }
             >
-              {focus ? <>Around {pageName(focus)}</> : "Around a page"}
+              {focus ? <>Around {pageName(focus, t)}</> : `Around a ${t.page}`}
             </SectionTitle>
             {!focus ? (
               <div className="rounded-lg border border-dashed px-5 py-6 text-[14px] text-muted-foreground">
@@ -316,14 +355,14 @@ export default function JourneysPage() {
                       <span key={p}>
                         {i > 0 && (i === Math.min(4, pageOptions.length) - 1 ? " or " : ", ")}
                         <button type="button" className="cursor-pointer font-medium text-primary hover:underline" onClick={() => focusOn(p)}>
-                          {pageName(p)}
+                          {pageName(p, t)}
                         </button>
                       </span>
                     ))}
-                    , or select any page in the flow above.
+                    , or select any {t.page} in the flow above.
                   </>
                 ) : (
-                  "Select any page in the flow above."
+                  `Select any ${t.page} in the flow above.`
                 )}
               </div>
             ) : q.isPending ? (
@@ -332,7 +371,11 @@ export default function JourneysPage() {
               </Card>
             ) : !d?.page || (!d.page.previous.length && !d.page.next.length) ? (
               <Card>
-                <EmptyState compact title={`Nobody visited ${pageName(focus)} in this period`} description="Check the address, or choose a longer date range." />
+                <EmptyState
+                  compact
+                  title={`Nobody ${isApp ? "saw" : "visited"} ${isApp ? t.pagePhrase(focus) : pageName(focus, t)} in this period`}
+                  description={`Check the ${isApp ? "name" : "address"}, or choose a longer date range.`}
+                />
               </Card>
             ) : (
               <Card>
@@ -343,7 +386,12 @@ export default function JourneysPage() {
                       color="bg-muted-foreground/60"
                       items={d.page.previous.map((p) => ({
                         key: p.path,
-                        label: p.path === "(entrance)" ? <span className="text-muted-foreground">Landed here first</span> : pageName(p.path),
+                        label:
+                          p.path === "(entrance)" ? (
+                            <span className="text-muted-foreground">{isApp ? "Started here" : "Landed here first"}</span>
+                          ) : (
+                            pageName(p.path, t)
+                          ),
                         value: p.count,
                         onClick: p.path.startsWith("(") ? undefined : () => focusOn(p.path),
                       }))}
@@ -352,8 +400,8 @@ export default function JourneysPage() {
                   <div className="flex items-center justify-center border-y px-5 py-4 md:border-x md:border-y-0">
                     <div className="text-center">
                       <ArrowRight className="mx-auto mb-2 hidden size-5 text-muted-foreground md:block" aria-hidden />
-                      <div className="max-w-44 break-words text-[15px] font-semibold">{pageName(d.page.path)}</div>
-                      <div className="mt-1 text-[13px] text-muted-foreground">{plural(d.page.exit_count, "visit")} ended here</div>
+                      <div className="max-w-44 break-words text-[15px] font-semibold">{pageName(d.page.path, t)}</div>
+                      <div className="mt-1 text-[13px] text-muted-foreground">{plural(d.page.exit_count, t.visit)} ended here</div>
                       <ArrowRight className="mx-auto mt-2 hidden size-5 text-muted-foreground md:block" aria-hidden />
                     </div>
                   </div>
@@ -362,7 +410,7 @@ export default function JourneysPage() {
                     <BarList
                       items={d.page.next.map((p) => ({
                         key: p.path,
-                        label: p.path === "(exit)" ? <span className="text-muted-foreground">Left the site</span> : pageName(p.path),
+                        label: p.path === "(exit)" ? <span className="text-muted-foreground">Left the {t.site}</span> : pageName(p.path, t),
                         value: p.count,
                         onClick: p.path.startsWith("(") ? undefined : () => focusOn(p.path),
                       }))}
@@ -376,7 +424,7 @@ export default function JourneysPage() {
           <DataTable
             className="mt-10"
             title="Most common routes"
-            description={`Sequences of up to ${steps} pages in one visit. Select a page to look around it.`}
+            description={`Sequences of up to ${steps} ${t.pages} in one ${t.visit}. Select a ${t.page} to look around it.`}
             exportName="top-paths"
             rows={d?.top_paths}
             loading={q.isPending}
@@ -391,38 +439,38 @@ export default function JourneysPage() {
                 value: (r) => (r.path ?? []).join(" > "),
                 cell: (r) => <PathTrail path={r.path ?? []} onFocus={focusOn} />,
               },
-              { key: "steps", header: "Pages", align: "right", value: (r) => (r.path ?? []).length, cell: (r) => fmtInt((r.path ?? []).length) },
+              { key: "steps", header: t.Pages, align: "right", value: (r) => (r.path ?? []).length, cell: (r) => fmtInt((r.path ?? []).length) },
               { key: "sessions", header: "Sessions", align: "right", bar: true, cell: (r) => fmtInt(r.sessions) },
             ]}
           />
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             <DataTable
-              title="Where visits start"
-              description="Landing pages"
+              title={`Where ${t.visits} start`}
+              description={isApp ? "First screen people see" : "Landing pages"}
               exportName="journey-entries"
               rows={d?.entries}
               loading={q.isPending}
               rowKey={(r) => r.path}
               initialSort={{ key: "sessions", dir: "desc" }}
               onRowClick={(r) => focusOn(r.path)}
-              rowLabel={(r) => `Look around ${r.path}`}
+              rowLabel={(r) => `Look around ${t.pageName(r.path)}`}
               columns={[
-                { key: "path", header: "Page", cell: (r) => <span className="font-medium">{pageName(r.path)}</span> },
+                { key: "path", header: t.Page, cell: (r) => <span className="font-medium">{pageName(r.path, t)}</span> },
                 { key: "sessions", header: "Sessions", align: "right", bar: true, cell: (r) => fmtInt(r.sessions) },
               ]}
             />
             <DataTable
-              title="Where visits end"
-              description="Last page before leaving"
+              title={`Where ${t.visits} end`}
+              description={`Last ${t.page} before leaving`}
               exportName="journey-exits"
               rows={d?.exits}
               loading={q.isPending}
               rowKey={(r) => r.path}
               initialSort={{ key: "sessions", dir: "desc" }}
               onRowClick={(r) => focusOn(r.path)}
-              rowLabel={(r) => `Look around ${r.path}`}
+              rowLabel={(r) => `Look around ${t.pageName(r.path)}`}
               columns={[
-                { key: "path", header: "Page", cell: (r) => <span className="font-medium">{pageName(r.path)}</span> },
+                { key: "path", header: t.Page, cell: (r) => <span className="font-medium">{pageName(r.path, t)}</span> },
                 { key: "sessions", header: "Sessions", align: "right", bar: true, cell: (r) => fmtInt(r.sessions) },
               ]}
             />

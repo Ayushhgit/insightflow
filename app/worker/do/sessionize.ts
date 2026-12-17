@@ -180,10 +180,14 @@ export function applyEvent(st: OpenSessionState, ev: CleanEvent, heat: HeatAcc, 
       else if (form && r.fm.length < LIST_CAP) r.fm.push([form, idx, 1]);
       break;
     }
-    case "$exception":
+    case "$exception": {
+      const what: [string, string] = [text(p.message, 500) || "Error", text(p.source, 500)];
+      const fatal = p.fatal === true;
       r.n.err += 1;
-      if (r.er.length < LIST_CAP) r.er.push([text(p.message, 500) || "Error", text(p.source, 500)]);
+      if (fatal) r.cr = (r.cr ?? 0) + 1;
+      if (r.er.length < LIST_CAP) r.er.push(fatal ? [...what, 1] : what);
       break;
+    }
     case "$resource_error":
       if (r.rs.length < LIST_CAP) r.rs.push([text(p.url, 1000), text(p.resource_type, 40)]);
       break;

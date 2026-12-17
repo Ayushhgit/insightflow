@@ -26,6 +26,7 @@ import type {
   PagesResponse,
   PerformanceResponse,
   Project,
+  ProjectKind,
   ProjectSettings,
   ReplayResponse,
   RetentionResponse,
@@ -94,8 +95,9 @@ export const orgApi = {
 export const projectApi = {
   list: (organizationId?: string) =>
     api<Project[]>("/projects", { query: { organization_id: organizationId } }),
-  create: (organization_id: string, name: string, domain: string) =>
-    api<Project>("/projects", { method: "POST", body: { organization_id, name, domain } }),
+  /** `domain` is a website's domain, or an app's bundle id (which may be empty). */
+  create: (organization_id: string, kind: ProjectKind, name: string, domain: string) =>
+    api<Project>("/projects", { method: "POST", body: { organization_id, kind, name, domain } }),
   get: (id: string) => api<Project>(`/projects/${id}`),
   update: async (id: string, body: { name?: string; domain?: string; settings?: Partial<ProjectSettings> }) => {
     const p = await api<Project>(`/projects/${id}`, { method: "PATCH", body });

@@ -60,14 +60,22 @@ class FakeNavigation {
   }
 }
 
-/** An app with navigation around it, attached the way wrap() does it. */
+/**
+ * An app with navigation around it, attached the way wrap() does it. The outermost view is React Native's own container,
+ * which Android leaves out on the old architecture (the one this stand-in plays): it has no position.
+ */
 function mount(c: Client, nav: FakeNavigation, text = "Filter coffee"): Screen {
   const Ref = createContext<unknown>(undefined);
   const s = new Screen(
     createElement(
       Ref.Provider,
       { value: nav },
-      host("RCTView", [0, 0, 412, 915], null, host("RCTView", [20, 100, 300, 50], { testID: "buy", onClick: () => {} }, host("RCTText", [30, 110, 100, 20], null, text))),
+      host(
+        "RCTView",
+        null,
+        { pointerEvents: "box-none" },
+        host("RCTView", [0, 0, 412, 915], null, host("RCTView", [20, 100, 300, 50], { testID: "buy", onClick: () => {} }, host("RCTText", [30, 110, 100, 20], null, text))),
+      ),
     ),
   );
   c.attach({ _reactInternals: s.root.child as Fiber });

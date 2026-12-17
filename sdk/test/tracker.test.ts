@@ -103,6 +103,26 @@ describe("Tracker", () => {
     expect(JSON.stringify(all)).not.toContain("jane");
   });
 
+  it("reports how long the app took to open, from the start of its process if that is known", async () => {
+    const { events } = setup();
+    const paint = { startTime: 420.4 } as PerformanceEntry;
+    vi.spyOn(performance, "getEntriesByName").mockImplementation((n) => (n === "first-contentful-paint" ? [paint] : []));
+    const opens = () => events().filter((e) => e.n === "$app_open");
+    const open = async (startedAt?: number) => {
+      sessionStorage.clear();
+      const before = opens().length;
+      const t = new Tracker();
+      t.init({ projectId: "if_test", apiHost: "https://api.test", app: { id: "com.example.notes", startedAt } });
+      await vi.waitFor(() => expect(opens()).toHaveLength(before + 1));
+      return opens().pop().pr;
+    };
+    expect(await open()).toEqual({ cold: true, start_ms: 420 });
+    expect(await open(performance.timeOrigin - 700)).toEqual({ cold: true, start_ms: 1120 });
+    expect(await open(performance.timeOrigin - 3_600_000)).toEqual({ cold: true, start_ms: 420 });
+    vi.restoreAllMocks();
+    expect(events().filter((e) => e.n === "$web_vitals" || e.n === "$performance")).toEqual([]);
+  });
+
   it("uses cached settings on the next page load", async () => {
     setup({ replay_enabled: false, sample_rate: 1 });
     const a = new Tracker();
@@ -149,6 +169,26 @@ describe("Tracker", () => {
     const rage = evs.filter((e) => e.n === "$rageclick");
     expect(rage[0].pr.clicks).toBe(4);
     expect(rage[0].pr.text).toBe("Buy now");
+  });
+
+  it("reports a click as dead only when nothing happened, however fast the page responds", async () => {
+    const { events } = setup();
+    document.body.innerHTML = `<p id="count">0</p><button id="add">Add to cart</button><button id="guide">Size guide</button>`;
+    document.getElementById("add")!.addEventListener("click", () => (document.getElementById("count")!.textContent = "1"));
+    const t = new Tracker();
+    t.init({ projectId: "if_test", apiHost: "https://api.test" });
+    await started(t);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    for (const id of ["add", "guide"]) {
+      document.getElementById(id)!.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 10, clientY: 10 }));
+      await Promise.resolve(); // the page's change is observed in a microtask
+      vi.advanceTimersByTime(1500);
+    }
+    vi.useRealTimers();
+    await vi.waitFor(async () => {
+      await t.flush();
+      expect(events().filter((e) => e.n === "$deadclick").map((e) => e.pr.text)).toEqual(["Size guide"]);
+    });
   });
 
   it("requireConsent sends nothing about the visitor until consent is granted", async () => {

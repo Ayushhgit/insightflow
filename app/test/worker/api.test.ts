@@ -474,6 +474,20 @@ describe("ingest", () => {
     expect(await one({ pl: "ios" }, { mdl: "iPad Pro 11-inch" }, "android-app://com.google.android.apps.nexuslauncher")).toMatchObject({ os: "iOS", dv: "tablet", ch: "direct", rf: "" });
     expect(await one({}, { ff: "phone" }, "android-app://com.android.vending")).toMatchObject({ ch: "app_store", rf: "play.google.com" });
     expect(await one({}, { ff: "phone" }, "android-app://com.google.android.gm")).toMatchObject({ ch: "email", rf: "gmail.com" });
+
+    // An error that ended the app is a crash; one it survived is not.
+    const crashed = sidAt(Date.now());
+    const boom = (message: string, fatal: boolean) => ev("$exception", crashed, Date.now(), { url: screen("Home"), pr: { message, source: "home.dart:7", fatal } });
+    await body(await ingest(p.public_key, crypto.randomUUID(), [boom("Timeout", false), boom("Null check", true)], { a: app, d }));
+    const last = (await dayFile(a.token, p.id, dayOf(Date.now()))).sessions.find((s) => s.id === crashed)!;
+    expect(last).toMatchObject({ er: [["Timeout", "home.dart:7"], ["Null check", "home.dart:7", 1]], cr: 1 });
+
+    // Somebody writing their own client may send the JSON over several lines.
+    const id = sidAt(Date.now());
+    const head = { k: p.public_key, v: crypto.randomUUID(), t: Date.now(), a: app, e: [ev("$pageview", id, Date.now(), { url: screen("Home") })] };
+    const pretty = await body(await exports.default.fetch(new Request(ORIGIN + "/i", { method: "POST", body: JSON.stringify(head, null, 2) })));
+    expect(pretty.accepted).toBe(1);
+    await body(await exports.default.fetch(new Request(ORIGIN + "/i", { method: "POST", body: "{\n" })), 400);
   });
 
   it("reopens a saved session when a late event arrives", async () => {

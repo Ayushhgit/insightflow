@@ -3,7 +3,7 @@
  * styles, text and image addresses are read. Typed text is replaced by dots and masked text by asterisks while drawing, so
  * the real text never gets into a picture.
  */
-import { firstView, HOST_TEXT, HOST_VIEW, isHidden, nativeTag, walk, type Fiber, type Rect } from "../fiber";
+import { HOST_TEXT, HOST_VIEW, isHidden, nativeTag, walk, type Fiber, type Rect } from "../fiber";
 import { isBlock, isMask } from "../marks";
 import { maskText, maskWords } from "../privacy";
 import { describeControl, reactsToTaps, TEXT_INPUT, type Control } from "../targets";
@@ -30,7 +30,10 @@ export interface DrawOptions {
   maskAllInputs: boolean;
   fontScale: number;
   ios: boolean;
-  /** Position of a native view, or null when it is not known. */
+  /**
+   * Position of a native view, or null when it has none. Android on the old architecture leaves out views that only
+   * group others (React Native calls them layout-only), so any view may be missing while its children are there.
+   */
   rectOf: (f: Fiber) => Rect | null;
 }
 
@@ -91,9 +94,22 @@ export function isSensitiveInput(p: P): boolean {
   );
 }
 
+/** Position of the first view below `f` that has one. */
+function outermostRect(f: Fiber, rectOf: DrawOptions["rectOf"]): Rect | null {
+  let r: Rect | null = null;
+  walk(
+    f,
+    (c) => {
+      if (!r && c.tag === HOST_VIEW) r = rectOf(c);
+      return !r;
+    },
+    500,
+  );
+  return r;
+}
+
 export function drawScreen(root: Fiber, o: DrawOptions): Picture | null {
-  const outermost = firstView(root);
-  const screen = outermost && o.rectOf(outermost);
+  const screen = outermostRect(root, o.rectOf);
   if (!screen || screen.w < 1 || screen.h < 1) return null;
 
   const layers: Node[][] = [[]];
@@ -204,7 +220,7 @@ export function drawScreen(root: Fiber, o: DrawOptions): Picture | null {
     walk(screenFiber, (c) => {
       if (c.tag !== HOST_VIEW) return;
       if (c.type === "RNSScreenStackHeaderConfig") config = c;
-      else body ??= o.rectOf(c);
+      else if (!body && !(body = o.rectOf(c))) return;
       return false;
     });
     const bar = config as Fiber | null;
@@ -245,7 +261,8 @@ export function drawScreen(root: Fiber, o: DrawOptions): Picture | null {
     walk(f, (c) => {
       if (c.tag !== HOST_VIEW) return;
       const r = o.rectOf(c);
-      if (r && r.w > 0 && r.h > 0) out.push(element(elementId(nativeTag(c) ?? 0), "div", place(r, at) + `background:${BLOCKED};border-radius:4px;`));
+      if (!r) return;
+      if (r.w > 0 && r.h > 0) out.push(element(elementId(nativeTag(c) ?? 0), "div", place(r, at) + `background:${BLOCKED};border-radius:4px;`));
       return false;
     });
   };

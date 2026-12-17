@@ -37,7 +37,7 @@ const ROLE_OPTIONS: { value: Role; label: string }[] = [
 ];
 const ROLE_HINT: Record<Role, string> = {
   owner: "Everything, including billing and deleting the organization",
-  admin: "Manage sites, settings and members",
+  admin: "Manage sites, apps, settings and members",
   member: "Create reports, funnels and dashboards",
   viewer: "Read-only access",
 };
@@ -140,7 +140,7 @@ export function TeamTab() {
                     <AlertDialogContent>
                       <AlertDialogHeader>
                         <AlertDialogTitle>Remove {m.name || m.email}?</AlertDialogTitle>
-                        <AlertDialogDescription>They lose access to every site in {org.name}.</AlertDialogDescription>
+                        <AlertDialogDescription>They lose access to every site and app in {org.name}.</AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -270,7 +270,7 @@ export function OrganizationTab() {
         <CardHeader>
           <div>
             <CardTitle>Create organization</CardTitle>
-            <CardDescription>You'll be its owner. Each organization has its own sites, team and billing.</CardDescription>
+            <CardDescription>You'll be its owner. Each organization has its own sites and apps, team and billing.</CardDescription>
           </div>
         </CardHeader>
         <CardContent>
@@ -386,7 +386,7 @@ const api_updateName = (name: string) => authApi.updateMe({ name });
 const api_updatePassword = (email: string, current: string, password: string) => authApi.changePassword(email, current, password);
 
 const PLANS: { id: Subscription["plan"]; name: string; blurb: string; features: string[] }[] = [
-  { id: "free", name: "Free", blurb: "For personal sites and trying InsightFlow.", features: ["Core analytics", "Heatmaps", "Session replay (sampled)"] },
+  { id: "free", name: "Free", blurb: "For personal projects and trying InsightFlow.", features: ["Core analytics", "Heatmaps", "Session replay (sampled)"] },
   { id: "pro", name: "Pro", blurb: "For growing products that need deeper analysis.", features: ["Everything in Free", "Higher event quota", "Funnels, retention & journeys", "AI insights"] },
   { id: "business", name: "Business", blurb: "For teams with compliance and scale needs.", features: ["Everything in Pro", "Highest event quota", "Longer data retention", "Priority support"] },
 ];

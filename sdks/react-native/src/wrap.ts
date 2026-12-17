@@ -9,7 +9,6 @@ export function createWrap(client: Client) {
   return function wrap<P extends object>(App: ComponentType<P>): ComponentType<P> {
     class InsightFlowRoot extends Component<P> {
       static displayName = "InsightFlowRoot";
-      private laidOut = false;
 
       componentDidMount(): void {
         client.attach(this as never);
@@ -19,11 +18,7 @@ export function createWrap(client: Client) {
         client.detach(this as never);
       }
 
-      private onLayout = (): void => {
-        if (this.laidOut) return;
-        this.laidOut = true;
-        client.laidOut();
-      };
+      private onLayout = (e: { nativeEvent?: { layout?: { width: number; height: number } } }): void => client.laidOut(e.nativeEvent?.layout);
 
       render(): ReactNode {
         return createElement(View, { style: FILL, collapsable: false, onLayout: this.onLayout, ...client.touchHandlers }, createElement(App, this.props));

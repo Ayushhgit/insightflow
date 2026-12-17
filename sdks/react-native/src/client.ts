@@ -3,7 +3,7 @@ import { AppState, Dimensions, Linking, PixelRatio, Platform } from "react-nativ
 import { resolveConfig, type InsightFlowOptions, type Props, type RemoteConfig, type ResolvedConfig, type TrackedEvent } from "./config";
 import { describeApp, describeDevice, describeMore, installReferrer, timezone, type AppDescription } from "./device";
 import { describeError, watchErrors, type CaughtError } from "./errors";
-import { canMeasureNow, currentRoot, findNavigation, firstView, measure, measureNow, pathTo, touchedTag, type Fiber, type NavigationLike, type Rect } from "./fiber";
+import { canMeasureNow, currentRoot, findNavigation, measure, measureNow, pathTo, touchedTag, type Fiber, type NavigationLike, type Rect } from "./fiber";
 import { Identity, type SavedIdentity } from "./identity";
 import { unit, uuid, viewId } from "./ids";
 import { cleanLink, utmQuery } from "./privacy";
@@ -88,6 +88,8 @@ export class Client {
 
   private startedAt = 0;
   private startMs: number | undefined;
+  private drawn = false;
+  private size: { w: number; h: number } | null = null;
   private firstFrame: Promise<null>;
   private frameDrawn: () => void = () => {};
 
@@ -190,8 +192,11 @@ export class Client {
     this.roots.delete(root);
   }
 
-  /** The app has been laid out; two frames later it is on the screen. */
-  laidOut(): void {
+  /** The app has been laid out; two frames after the first time it is on the screen. */
+  laidOut(size?: { width: number; height: number }): void {
+    if (size && size.width > 0 && size.height > 0) this.size = { w: Math.round(size.width), h: Math.round(size.height) };
+    if (this.drawn) return;
+    this.drawn = true;
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         this.startMs ??= sinceStart();
@@ -609,12 +614,9 @@ export class Client {
     this.saveSoon();
   }
 
-  /** Size of the area touches are measured in. */
+  /** Size of the area touches are measured in: the app's own, which can be a little smaller than the window. */
   private windowSize(): { w: number; h: number } {
-    const root = canMeasureNow() ? currentRoot(this.anyFiber()) : null;
-    const view = root && firstView(root);
-    const r = view && measureNow(view);
-    if (r && r.w > 0 && r.h > 0) return { w: Math.round(r.w), h: Math.round(r.h) };
+    if (this.size) return this.size;
     const d = Dimensions.get("window");
     return { w: Math.round(d.width), h: Math.round(d.height) };
   }
