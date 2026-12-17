@@ -624,6 +624,8 @@ export class Tracker {
       colno,
       stack: stack && hidePaths(stack).slice(0, 2000),
     });
+    // A page that goes away sends what it has. An app may end without a word, and an error is often why.
+    if (this.app) this.transport?.flushSoon();
   }
 
   private capturePerformance(): void {

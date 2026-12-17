@@ -33,6 +33,17 @@ function setup(remote: Record<string, unknown> = { replay_enabled: false }, stat
   return { uploads, hellos, events };
 }
 
+const running: Tracker[] = [];
+
+function tracker(): Tracker {
+  const t = new Tracker();
+  running.push(t);
+  return t;
+}
+
+/** All tests share one window, so a tracker left running would report what later tests do. */
+const stopAll = () => running.splice(0).forEach((t) => t.setConsent(false));
+
 async function started(t: Tracker) {
   await vi.waitFor(() => expect(t.getSessionId()).toBeTruthy());
 }
@@ -43,11 +54,14 @@ describe("Tracker", () => {
     sessionStorage.clear();
     document.body.innerHTML = `<button id="buy">Buy now</button><form id="f"><input id="pw" type="password"></form>`;
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    stopAll();
+    vi.unstubAllGlobals();
+  });
 
   it("sends a pageview and custom events in the compact upload format", async () => {
     const { uploads, hellos, events } = setup();
-    const t = new Tracker();
+    const t = tracker();
     t.init({ projectId: "if_test", apiHost: "https://api.test" });
     await started(t);
     t.track("purchase_completed", { amount: 499 });
@@ -73,7 +87,7 @@ describe("Tracker", () => {
 
   it("sends device details with event uploads", async () => {
     const { uploads } = setup();
-    const t = new Tracker();
+    const t = tracker();
     t.init({ projectId: "if_test", apiHost: "https://api.test" });
     await started(t);
     await t.flush();
@@ -85,7 +99,7 @@ describe("Tracker", () => {
 
   it("inside an app, reports screens, opening and leaving instead of a website", async () => {
     const { uploads, events } = setup();
-    const t = new Tracker();
+    const t = tracker();
     t.init({ projectId: "if_test", apiHost: "https://api.test", app: { id: "com.example.notes", version: "3.1.0", platform: "windows" } });
     await started(t);
     t.captureError(new Error("open C:\\Users\\jane\\x.txt failed"));
@@ -111,7 +125,7 @@ describe("Tracker", () => {
     const open = async (startedAt?: number) => {
       sessionStorage.clear();
       const before = opens().length;
-      const t = new Tracker();
+      const t = tracker();
       t.init({ projectId: "if_test", apiHost: "https://api.test", app: { id: "com.example.notes", startedAt } });
       await vi.waitFor(() => expect(opens()).toHaveLength(before + 1));
       return opens().pop().pr;
@@ -123,14 +137,31 @@ describe("Tracker", () => {
     expect(events().filter((e) => e.n === "$web_vitals" || e.n === "$performance")).toEqual([]);
   });
 
+  it("sends an error right away inside an app, which may end before the next upload", async () => {
+    for (const app of [{ id: "com.example.notes" }, undefined]) {
+      localStorage.clear();
+      const { events } = setup();
+      const t = tracker();
+      t.init({ projectId: "if_test", apiHost: "https://api.test", app });
+      await started(t);
+      await t.flush();
+      window.dispatchEvent(new ErrorEvent("error", { message: "Uncaught Error: Cart total is not a number" }));
+      await new Promise((r) => setTimeout(r, 1300));
+      const sent = events().filter((e) => e.n === "$exception");
+      // A website sends it with the next upload, or when the page is closed.
+      expect(sent.map((e) => e.pr.message)).toEqual(app ? ["Uncaught Error: Cart total is not a number"] : []);
+      stopAll();
+    }
+  });
+
   it("uses cached settings on the next page load", async () => {
     setup({ replay_enabled: false, sample_rate: 1 });
-    const a = new Tracker();
+    const a = tracker();
     a.init({ projectId: "if_test", apiHost: "https://api.test" });
     await started(a);
     await a.flush();
     const { hellos, uploads } = setup({ replay_enabled: false });
-    const b = new Tracker();
+    const b = tracker();
     b.init({ projectId: "if_test", apiHost: "https://api.test" });
     await started(b);
     await vi.waitFor(() => expect(uploads.length).toBeGreaterThan(0));
@@ -139,7 +170,7 @@ describe("Tracker", () => {
 
   it("stops for an unknown project key", async () => {
     const { uploads } = setup({}, 404);
-    const t = new Tracker();
+    const t = tracker();
     t.init({ projectId: "if_missing", apiHost: "https://api.test" });
     await new Promise((r) => setTimeout(r, 50));
     t.track("x");
@@ -149,7 +180,7 @@ describe("Tracker", () => {
 
   it("detects a rage click once per burst", async () => {
     const { events } = setup();
-    const t = new Tracker();
+    const t = tracker();
     t.init({ projectId: "if_test", apiHost: "https://api.test", capturePerformance: false });
     await started(t);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
@@ -175,7 +206,7 @@ describe("Tracker", () => {
     const { events } = setup();
     document.body.innerHTML = `<p id="count">0</p><button id="add">Add to cart</button><button id="guide">Size guide</button>`;
     document.getElementById("add")!.addEventListener("click", () => (document.getElementById("count")!.textContent = "1"));
-    const t = new Tracker();
+    const t = tracker();
     t.init({ projectId: "if_test", apiHost: "https://api.test" });
     await started(t);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
@@ -193,7 +224,7 @@ describe("Tracker", () => {
 
   it("requireConsent sends nothing about the visitor until consent is granted", async () => {
     const { uploads, events } = setup();
-    const t = new Tracker();
+    const t = tracker();
     t.init({ projectId: "if_test", apiHost: "https://api.test", requireConsent: true });
     await new Promise((r) => setTimeout(r, 50));
     t.track("before_consent");
@@ -210,7 +241,7 @@ describe("Tracker", () => {
 
   it("drops events matched by excludeEvents and beforeSend", async () => {
     const { events } = setup();
-    const t = new Tracker();
+    const t = tracker();
     t.init({ projectId: "if_test", apiHost: "https://api.test", excludeEvents: [/^\$web_vitals$/], beforeSend: (e) => (e.event === "secret" ? null : e) });
     await started(t);
     t.track("secret");

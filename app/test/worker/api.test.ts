@@ -7,6 +7,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { stretchPassword } from "../../shared/kdf";
 import { dayOf, type SessionRecord } from "../../shared/model";
+import { parseUA } from "../../worker/enrich";
 import { projectStub } from "../../worker/projects-cache";
 
 const ORIGIN = "http://insightflow.test";
@@ -373,6 +374,17 @@ describe("ingest", () => {
     await evictAllDurableObjects();
     expect(await replayBytes()).toEqual(concat([f0, f1]));
     expect(await clicks()).toBe(1);
+  });
+
+  it("reads the phone's model from user agents that still have it", () => {
+    const android = (inside: string) => `Mozilla/5.0 (${inside}) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36`;
+    const model = (ua: string) => parseUA(ua).model;
+    expect(model(android("Linux; Android 14; Pixel 8 Build/UD1A.230803.041; wv"))).toBe("Pixel 8"); // a web view
+    expect(model(android("Linux; Android 13; SAMSUNG SM-S918B"))).toBe("SM-S918B");
+    expect(model(android("Linux; U; Android 12; en-in; CPH2205 Build/SP1A.210812.016"))).toBe("CPH2205");
+    expect(model("Dalvik/2.1.0 (Linux; U; Android 14; moto g54 5G Build/U1TDS34.94-12-9)")).toBe("moto g54 5G");
+    expect(model(IPHONE)).toBe("iPhone");
+    for (const ua of [android("Linux; Android 10; K"), "Mozilla/5.0 (Android 14; Mobile; rv:131.0) Gecko/131.0 Firefox/131.0", CHROME]) expect(model(ua)).toBe("");
   });
 
   it("records location, network and device details, and drops the IP when the site asks", async () => {
