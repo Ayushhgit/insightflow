@@ -195,6 +195,7 @@ you send in `track` and `identify` yourself.
 - A switch between tabs that each have a navigator is noticed after a tap. If your code switches them, call
   `InsightFlow.screen()`.
 - On the web and on desktops, time stops while the window does not have the focus.
+- Buttons pressed with a screen reader or the keyboard are not counted as taps: the screen is not touched. What they open is.
 - Pictures are kept out of the way of animations: nothing is captured while a page slides in.
 - Use the SDK with hot reload and hot restart as usual. A hot restart looks like a new start of the app.
 
