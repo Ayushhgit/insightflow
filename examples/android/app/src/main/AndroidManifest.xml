@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Plain http is only for an InsightFlow server on your own machine. -->
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/cup"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/CornerShop"
+        android:usesCleartextTraffic="true">
+
+        <meta-data
+            android:name="dev.insightflow.PROJECT_ID"
+            android:value="${IF_KEY}" />
+        <meta-data
+            android:name="dev.insightflow.API_HOST"
+            android:value="${IF_HOST}" />
+        <!-- Shows in logcat what the SDK does. Leave it out of your own app. -->
+        <meta-data
+            android:name="dev.insightflow.DEBUG"
+            android:value="true" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".ProductActivity" />
+    </application>
+
+</manifest>

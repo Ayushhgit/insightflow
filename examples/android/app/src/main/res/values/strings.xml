@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Corner Shop</string>
+    <string name="loyalty_card">Loyalty card 4921 8830 1177</string>
+    <string name="filter_coffee">Filter coffee</string>
+    <string name="filter_coffee_price">₹180</string>
+    <string name="masala_chai">Masala chai</string>
+    <string name="masala_chai_price">₹120</string>
+    <string name="open_cart">Cart</string>
+    <string name="add_to_cart">Add to cart</string>
+    <string name="size_guide">Size guide</string>
+    <string name="in_cart">In cart: %1$d</string>
+</resources>

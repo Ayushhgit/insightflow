@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="coffee">#7C2D12</color>
+    <color name="cream">#FFF7ED</color>
+    <color name="leaf">#15803D</color>
+    <color name="ink">#292524</color>
+
+    <style name="CornerShop" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">@color/coffee</item>
+        <item name="colorPrimaryDark">@color/coffee</item>
+        <item name="colorAccent">@color/coffee</item>
+        <item name="android:windowBackground">@color/cream</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="buttonStyle">@style/CornerShop.Button</item>
+    </style>
+
+    <style name="CornerShop.Button" parent="Widget.AppCompat.Button.Colored">
+        <item name="android:minHeight">56dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+
+    <style name="CornerShop.Row" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginBottom">12dp</item>
+        <item name="android:background">@drawable/row</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:padding">16dp</item>
+    </style>
+
+    <style name="CornerShop.Price" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/leaf</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+</resources>
