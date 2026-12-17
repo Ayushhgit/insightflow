@@ -41,9 +41,10 @@ export function svgAttrs(p: P): Record<string, string> {
     const v = px(p[k]);
     if (v !== undefined) a[COPY[k]] = v.slice(0, 4000);
   }
-  // propList names what this element set itself; the rest are native defaults that would hide the parent's values.
-  const own = Array.isArray(p.propList) ? (p.propList as string[]) : null;
-  const set = (name: string) => !own || own.includes(name);
+  // propList names what this element set itself, and is missing when that is nothing. The other values are defaults of the
+  // library, which would hide what the element inherits.
+  const own = Array.isArray(p.propList) ? (p.propList as string[]) : [];
+  const set = (name: string) => own.includes(name);
   if (set("fill")) put(a, "fill", brush(p.fill));
   if (set("stroke")) put(a, "stroke", brush(p.stroke));
   if (set("strokeWidth")) put(a, "stroke-width", px(p.strokeWidth));

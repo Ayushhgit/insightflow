@@ -56,6 +56,12 @@ const intersect = (a: Rect, b: Rect): Rect => {
   return { x, y, w: Math.min(a.x + a.w, b.x + b.w) - x, h: Math.min(a.y + a.h, b.y + b.h) - y };
 };
 
+/** Room for a wider font, on the side where the text ends. */
+const widened = (r: Rect, align: unknown): Rect => {
+  const more = r.w * 0.15;
+  return { ...r, x: r.x - (align === "right" ? more : align === "center" ? more / 2 : 0), w: r.w + more };
+};
+
 /** Native views whose content React does not know. */
 const NATIVE_CONTENT: [RegExp, string][] = [
   [/WebView/, "Web page"],
@@ -272,10 +278,19 @@ export function drawScreen(root: Fiber, o: DrawOptions): Picture | null {
   const textBlock = (f: Fiber, tag: number, p: P, style: Style, r: Rect, at: Place): ElementNode => {
     const size = (typeof style.fontSize === "number" ? style.fontSize : 14) * o.fontScale;
     const line = typeof style.lineHeight === "number" ? style.lineHeight * o.fontScale : size * 1.35;
-    // One line stays one line even if the stand-in font runs a little wider than the app's own.
-    const single = r.h < line * 1.7;
-    const wrap = single ? `white-space:nowrap;${p.numberOfLines === 1 ? "overflow:hidden;text-overflow:ellipsis;" : ""}` : "white-space:pre-wrap;overflow:hidden;";
-    const el = element(elementId(tag), "div", place(r, at) + boxCss(style) + textCss(style, o.fontScale) + wrap + padding(style));
+    // Newer versions of React Native make "overflow: hidden" part of every text.
+    const look = boxCss(style).replace("overflow:hidden;", "");
+    let box = r;
+    let wrap = "white-space:pre-wrap;overflow:hidden;";
+    if (r.h < line * 1.7) {
+      // One line stays one line, and whole: the stand-in font may run wider than the app's own.
+      wrap = "white-space:pre;";
+      if (p.numberOfLines === 1) {
+        wrap += "overflow:hidden;text-overflow:ellipsis;";
+        if (!look) box = widened(r, style.textAlign);
+      }
+    }
+    const el = element(elementId(tag), "div", place(box, at) + look + textCss(style, o.fontScale) + wrap + padding(style));
     el.c = inline(f, tag, at.masked || o.maskAllText);
     return el;
   };
