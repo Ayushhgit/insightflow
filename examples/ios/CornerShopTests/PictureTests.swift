@@ -51,7 +51,7 @@ final class PictureTests: WindowTestCase {
         let email = field("ann@example.com", at: 420)
         email.textContentType = .emailAddress
         for view in [typed, empty, password, plain, editor, email] { box.addSubview(view) }
-        show(box)
+        show(view: box)
 
         var pixels = try self.pixels()
         for view in [typed, password, editor, email] { XCTAssertTrue(pixels.isCovered(middle(view)), "\(view)") }
@@ -72,7 +72,7 @@ final class PictureTests: WindowTestCase {
         blocked.insightFlowBlocked = true
         box.addSubview(masked)
         box.addSubview(blocked)
-        show(box)
+        show(view: box)
         XCTAssertEqual(try pixels().magenta, 0)
         masked.insightFlowMasked = false
         XCTAssertGreaterThan(try pixels().magenta, 0)
@@ -82,7 +82,7 @@ final class PictureTests: WindowTestCase {
         let scroll = UIScrollView(frame: window.bounds)
         scroll.contentSize = CGSize(width: 300, height: 3000)
         for i in 0..<30 { scroll.addSubview(field("SECRET", at: CGFloat(i) * 100)) }
-        show(scroll)
+        show(view: scroll)
         scroll.setContentOffset(CGPoint(x: 0, y: 1500), animated: true)
         for _ in 0..<8 {
             wait(0.05)
@@ -100,7 +100,7 @@ final class PictureTests: WindowTestCase {
     func testWhatASheetHidesNeedsNoCover() throws {
         let box = UIView(frame: window.bounds)
         box.addSubview(field("SECRET", at: 400))
-        show(box)
+        show(view: box)
         XCTAssertTrue(try pixels().isCovered(CGPoint(x: 100, y: 420)))
         let sheet = UIViewController()
         sheet.view.backgroundColor = .white
@@ -112,7 +112,7 @@ final class PictureTests: WindowTestCase {
     }
 
     func testAlertsAreInThePicture() throws {
-        show(UIView(frame: window.bounds))
+        show(view: UIView(frame: window.bounds))
         let before = try self.pixels()[CGPoint(x: 5, y: 400)].0
         window.rootViewController?.present(UIAlertController(title: "Sold out", message: "Try the chai", preferredStyle: .alert), animated: false)
         wait(0.8)

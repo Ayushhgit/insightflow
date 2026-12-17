@@ -105,7 +105,7 @@ That is all. Open the app, and you see the visit in the dashboard within 15 seco
 | Start time | From the start of the process to the first frame people see. Launches that iOS prepared ahead of time are left out. |
 | Screens | UIKit: every view controller that fills the window, named after its class (`OrderHistoryViewController` is "Order history"). SwiftUI: every view with `.insightFlowScreen`. |
 | Taps | Where, and on what: the label and the `accessibilityIdentifier` of the button, row or view. Repeated taps on one spot are reported as rage taps. |
-| Errors | Uncaught exceptions and crashes, Swift runtime errors included. Written to the device while the app dies and sent at the next start. |
+| Errors | Uncaught exceptions and crashes, Swift runtime errors included, from the moment the SDK was started. Written to the device while the app dies and sent at the next start. |
 | Pictures | For heatmaps and replay: a small picture after each new screen and tap, and once a second while something moves. None while nothing changes. |
 | Source | The link that opened the app, with its `utm_` parameters, and whether the app came from the App Store, TestFlight or Xcode. |
 | Device | Model, iOS version, screen, language, time zone, memory, network type, battery level and the like. Nothing asks for a permission, and there is no advertising id. |

@@ -63,11 +63,21 @@ struct ScreenView: Codable, Equatable {
     var active = 0.0
 }
 
+/// The app came to the foreground.
+struct Opening: Codable, Equatable {
+    let cold: Bool
+    let at: Moment
+}
+
 /// What the SDK remembers on the device between launches.
 struct Memory: Codable, Equatable {
     var visitor: Visitor
     var user: String?
     var session: Session?
+    /// When the process that wrote this had started the SDK: tells processes apart.
+    var launch: Int64?
+    /// The app was opened, but its first frame is not there yet and `$app_open` is still to come.
+    var opening: Opening?
     /// The screen on display, and since when the time on it has not been reported (nil in the background). When the process
     /// dies, the next launch files the crash there.
     var view: ScreenView?

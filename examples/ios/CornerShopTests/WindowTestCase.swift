@@ -29,7 +29,7 @@ class WindowTestCase: XCTestCase {
         wait(0.6)
     }
 
-    func show(_ view: UIView) {
+    func show(view: UIView) {
         let controller = UIViewController()
         controller.view.backgroundColor = .white
         controller.view.addSubview(view)

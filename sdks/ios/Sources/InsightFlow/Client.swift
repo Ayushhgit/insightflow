@@ -8,6 +8,7 @@ final class Client {
     private static let settingsLife: Int64 = 24 * 60 * 60_000
     private static let tickInterval = 15.0
     private static let maxHeld = 500
+    private static let consentFile = "consent.json"
 
     private enum Phase {
         /// `start` was not called yet.
@@ -45,12 +46,16 @@ final class Client {
     private let queue = DispatchQueue(label: "dev.insightflow", qos: .utility)
     private let makePost: (URL) -> Post
     private let root: URL?
+    private let clock: () -> Moment
+    private let startLock = NSLock()
+    private var isStarted = false
 
     private var phase = Phase.idle
     private var options = InsightFlowOptions()
     private var project = ProjectSettings()
     private var projectSaved: Int64 = 0
     private var key = ""
+    private var launch: Int64 = 0
     private var post: Post?
     private var storage: Storage?
     private var consent: Bool?
@@ -69,9 +74,10 @@ final class Client {
     private var watching = Watching()
     private var tellWatchers: (Watching) -> Void = { _ in }
 
-    /// `root` and `post` are for tests.
-    init(root: URL? = nil, post: @escaping (URL) -> Post = HTTP.post(to:)) {
+    /// The parameters are for tests.
+    init(root: URL? = nil, post: @escaping (URL) -> Post = HTTP.post(to:), clock: @escaping () -> Moment = Moment.now) {
         self.root = root
+        self.clock = clock
         makePost = post
     }
 
@@ -82,13 +88,21 @@ final class Client {
             NSLog("InsightFlow: not started, because the project key or the address of the server is missing")
             return
         }
+        guard isFirstStart() else { return }
         let copy = options.frozen()
+        let storage = Storage(app: AppInfo.bundleId, project: projectId, root: root)
+        let now = clock().ms
+        if copy.captureErrors {
+            // Not on the queue: the next line of the app can be the one that crashes.
+            let consent = CrashReporter.Consent.unread(storage.path(Client.consentFile), isNeeded: copy.requireConsent)
+            CrashReporter.install(in: storage, launch: now, consent: consent) { [weak self] in self?.settle() }
+        }
         queue.async { [self] in
-            guard phase == .idle else { return }
             self.options = copy
+            self.storage = storage
+            launch = now
             key = projectId
             post = makePost(host)
-            storage = Storage(app: AppInfo.bundleId, project: projectId, root: root)
             device.merge(.system())
             if let early = consent { keep(consent: early) }
             prepare()
@@ -96,8 +110,17 @@ final class Client {
         Platform.watch(self, options: copy)
     }
 
+    private func isFirstStart() -> Bool {
+        startLock.lock()
+        defer {
+            isStarted = true
+            startLock.unlock()
+        }
+        return !isStarted
+    }
+
     func receive(_ signal: Signal) {
-        let now = Moment.now()
+        let now = clock()
         queue.async { self.take(signal, at: now) }
     }
 
@@ -105,7 +128,7 @@ final class Client {
         let addresses = Thread.callStackReturnAddresses.map { $0.uintValue }
         let message = ErrorReport.message(of: error)
         let own = Properties(properties.filter { !ErrorReport.reservedNames.contains($0.key) })
-        let now = Moment.now()
+        let now = clock()
         queue.async {
             CrashReporter.noteImages()
             let frames = StackTrace.withoutSDK(StackTrace.frames(addresses))
@@ -147,7 +170,7 @@ final class Client {
 
     /// The app leaves the foreground: `done` is called when everything is uploaded, or cannot be for now.
     func enterBackground(_ done: @escaping () -> Void = {}) {
-        let now = Moment.now()
+        let now = clock()
         queue.async {
             self.take(.background, at: now)
             self.upload(done)
@@ -170,7 +193,7 @@ final class Client {
     }
 
     func picture(_ picture: ScreenPicture) {
-        let now = Moment.now()
+        let now = clock()
         queue.async { self.record(picture, at: now) }
     }
 
@@ -187,7 +210,7 @@ final class Client {
     private func prepare() {
         guard let storage = storage, let post = post else { return }
         if consent == nil {
-            switch storage.load(Consent.self, from: "consent.json") {
+            switch storage.load(Consent.self, from: Client.consentFile) {
             case .value(let answer): consent = answer.granted
             case .missing: break
             case .locked: return enter(.locked)
@@ -200,7 +223,8 @@ final class Client {
         var cached: CachedSettings?
         if case .value(let found) = storage.load(CachedSettings.self, from: "settings.json") { cached = found }
         project = cached?.project ?? ProjectSettings()
-        let now = Moment.now().ms
+        updateCrashReporter()
+        let now = clock().ms
         if let cached = cached, abs(now - cached.asked) < Client.settingsLife { return run() }
 
         enter(.asking)
@@ -231,11 +255,12 @@ final class Client {
         let settings = self.settings
         if settings.requireConsent, consent != true { return enter(.needsConsent) }
 
-        let now = Moment.now()
+        let now = clock()
+        let crash = CrashReporter.report(in: storage)
         let memory: Memory
         switch storage.load(Memory.self, from: "memory.json") {
         case .value(let found): memory = found
-        case .missing: memory = Memory(at: now.ms)
+        case .missing: memory = Memory(at: min(now.ms, crash?.launch ?? now.ms))
         case .locked: return enter(.locked)
         }
         guard settings.tracks(memory.visitor) else {
@@ -252,19 +277,24 @@ final class Client {
             if events.events.count == Uploader.maxEvents { self?.flush() }
         }
         let app = AppInfo.json, key = self.key
-        let uploader = Uploader(events: events, frames: frames, queue: queue, post: post) { [unowned self, unowned tracker] in
+        let uploader = Uploader(events: events, frames: frames, queue: queue, now: clock, post: post) { [unowned self, unowned tracker] in
             Uploader.Context(key: key, app: app, device: self.device.fields, visitor: tracker.memory.visitor)
         }
         uploader.onSettings = { [weak self] in self?.apply($0) }
         uploader.onUnknownKey = { [weak self] in self?.unknownKey() }
         running = Running(tracker: tracker, events: events, frames: frames, uploader: uploader, replay: ReplayWriter(frames: frames))
 
-        if let crash = CrashReporter.takeReport(from: storage) { tracker.recover(crash.error, at: crash.ms) }
-        tracker.begin()
+        if let crash = crash {
+            if settings.errors { tracker.recover(crash) }
+            CrashReporter.removeReport(in: storage)
+        }
+        tracker.begin(launch: launch)
         save(tracker.memory)
-        if settings.errors { installCrashReporter() }
+        updateCrashReporter()
 
         enter(.running)
+        // An app that crashes at every start may not live long enough to send the report later.
+        if crash != nil { upload() }
         let calls = held
         held = []
         for call in calls { take(call.signal, at: call.at) }
@@ -273,7 +303,7 @@ final class Client {
     /// While tracking may not run, only the app's own calls are kept. The visit then begins with what is on display.
     private func catchUp() {
         isBehind = false
-        let now = Moment.now()
+        let now = clock()
         var signals = [window, screen.map { Signal.screen($0) }].compactMap { $0 } + held.map { $0.signal }
         if isInForeground { signals += [.foreground(cold: true), .opened(startMs: nil)] }
         held = signals.map { ($0, now) }
@@ -285,12 +315,15 @@ final class Client {
             isBehind = true
             held.removeAll { next == .off || !$0.signal.isCall }
         }
+        if next == .needsConsent || next == .off {
+            CrashReporter.uninstall()
+            if let storage = storage { CrashReporter.removeReport(in: storage) }
+        }
         log("\(next)")
         updateWatching()
     }
 
     private func stop(_ next: Phase) {
-        CrashReporter.uninstall()
         setTimer(on: false)
         running?.events.removeAll()
         running?.frames.removeAll()
@@ -308,7 +341,7 @@ final class Client {
         guard let running = running else { return }
         let before = settings
         // They rarely change: once an hour is enough to keep the copy on the disk fresh.
-        if next != project || Moment.now().ms - projectSaved > 60 * 60_000 { save(next) }
+        if next != project || clock().ms - projectSaved > 60 * 60_000 { save(next) }
         project = next
         let settings = self.settings
         if settings.requireConsent, consent != true {
@@ -323,20 +356,22 @@ final class Client {
             running.frames.removeAll()
             running.replay.forget()
         }
-        if settings.errors { installCrashReporter() } else { CrashReporter.uninstall() }
+        updateCrashReporter()
         updateWatching()
     }
 
-    private func installCrashReporter() {
-        if let storage = storage { CrashReporter.install(in: storage) { [weak self] in self?.settle() } }
+    /// Once it is known that crashes may be kept, and whether the project wants them.
+    private func updateCrashReporter() {
+        guard settings.errors, let storage = storage else { return CrashReporter.uninstall() }
+        CrashReporter.install(in: storage, launch: launch, consent: .given) { [weak self] in self?.settle() }
     }
 
     private func keep(consent: Bool) {
-        storage?.save(Consent(granted: consent), as: "consent.json")
+        storage?.save(Consent(granted: consent), as: Client.consentFile)
     }
 
     private func save(_ project: ProjectSettings) {
-        projectSaved = Moment.now().ms
+        projectSaved = clock().ms
         storage?.save(CachedSettings(asked: projectSaved, project: project), as: "settings.json")
     }
 
@@ -396,11 +431,15 @@ final class Client {
             if !tracker.settings.tracks(tracker.memory.visitor) { stop(.off) }
         case .tap:
             let wait = TapBurst.window + 0.05
-            queue.asyncAfter(deadline: .now() + wait) { [weak self] in self?.running?.tracker.settleTaps(at: .now()) }
+            queue.asyncAfter(deadline: .now() + wait) { [weak self] in self?.settleTaps() }
         default:
             break
         }
         updateWatching()
+    }
+
+    private func settleTaps() {
+        running?.tracker.settleTaps(at: clock())
     }
 
     private func setTimer(on: Bool) {
@@ -416,7 +455,7 @@ final class Client {
 
     private func tick() {
         guard let running = running else { return }
-        running.tracker.tick(at: .now())
+        running.tracker.tick(at: clock())
         save(running.tracker.memory)
         CrashReporter.noteImages()
         upload()

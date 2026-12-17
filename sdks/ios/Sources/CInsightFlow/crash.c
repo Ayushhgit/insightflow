@@ -9,6 +9,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/ucontext.h>
 #include <time.h>
 #include <unistd.h>
@@ -18,8 +19,10 @@ enum { SIGNALS = sizeof signals / sizeof *signals, MAX_FRAMES = 64, SPARE_STACK 
 
 static struct sigaction before[SIGNALS];
 static bool installed;
-static char report_path[1024];
-static atomic_bool active, written, finished;
+static char report_path[1024], consent_path[1024];
+static uint64_t launched;
+static bool in_background, consent_needed;
+static atomic_bool active, consent_unread, written, finished;
 static atomic_flag entered = ATOMIC_FLAG_INIT;
 
 static char report[16 * 1024];
@@ -43,12 +46,19 @@ static void put_number(uint64_t value) {
   put(text + i);
 }
 
-static void put_time(void) {
+static void put_process(void) {
   struct timespec now;
   clock_gettime(CLOCK_REALTIME, &now);
   put("time ");
   put_number((uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000);
   end_line();
+  put("launch ");
+  put_number(launched);
+  end_line();
+  if (in_background) {
+    put("background yes");
+    end_line();
+  }
 }
 
 static void put_frames(const uintptr_t *frames, int count) {
@@ -61,8 +71,34 @@ static void put_frames(const uintptr_t *frames, int count) {
   }
 }
 
+static bool may_keep_report(void) {
+  if (!atomic_load(&consent_unread)) return true;
+  int file = open(consent_path, O_RDONLY);
+  if (file < 0) return errno == ENOENT && !consent_needed;
+  char answer[64];
+  ssize_t size = read(file, answer, sizeof answer - 1);
+  close(file);
+  answer[size > 0 ? size : 0] = 0;
+  return strstr(answer, "true") != NULL;
+}
+
+static int open_report(void) { return open(report_path, O_WRONLY | O_CREAT | O_TRUNC, 0600); }
+
+// An app can crash before the SDK has ever stored anything.
+static void make_folders(void) {
+  for (char *slash = strchr(report_path + 1, '/'); slash; slash = strchr(slash + 1, '/')) {
+    *slash = 0;
+    mkdir(report_path, 0700);
+    *slash = '/';
+  }
+}
+
 static void save(void) {
-  int file = open(report_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  int file = open_report();
+  if (file < 0 && errno == ENOENT) {
+    make_folders();
+    file = open_report();
+  }
   if (file < 0) return;
   for (size_t done = 0; done < length;) {
     ssize_t n = write(file, report + done, length - done);
@@ -110,7 +146,7 @@ static void report_signal(int number, const siginfo_t *info, const ucontext_t *c
   put("signal ");
   put_number((uint64_t)number);
   end_line();
-  put_time();
+  put_process();
   if (info && (number == SIGSEGV || number == SIGBUS)) {
     put("address ");
     put_number((uint64_t)(uintptr_t)info->si_addr);
@@ -136,7 +172,9 @@ static void on_signal(int number, siginfo_t *info, void *context) {
     const struct timespec moment = {0, 50 * 1000 * 1000};
     for (int i = 0; i < 20 && !atomic_load(&finished); i++) nanosleep(&moment, NULL);
   } else {
-    if (atomic_load(&active) && !atomic_load(&written)) report_signal(number, info, (const ucontext_t *)context);
+    if (atomic_load(&active) && !atomic_load(&written) && may_keep_report()) {
+      report_signal(number, info, (const ucontext_t *)context);
+    }
     atomic_store(&finished, true);
   }
   hand_over();
@@ -146,8 +184,13 @@ static void on_signal(int number, siginfo_t *info, void *context) {
   if (info && info->si_pid != 0) raise(number);
 }
 
-void if_crash_install(const char *path) {
+void if_crash_install(const char *path, uint64_t launch, const char *consent, bool is_needed) {
   strlcpy(report_path, path, sizeof report_path);
+  launched = launch;
+  in_background = if_process_in_background();
+  if (consent) strlcpy(consent_path, consent, sizeof consent_path);
+  consent_needed = is_needed;
+  atomic_store(&consent_unread, consent != NULL);
   atomic_store(&active, true);
   if (installed) return;
   installed = true;
@@ -182,7 +225,7 @@ void if_crash_protect_thread(void) {
 }
 
 void if_crash_write_exception(const char *name, const char *reason, const uintptr_t *addresses, int count) {
-  if (!atomic_load(&active) || atomic_flag_test_and_set(&entered)) return;
+  if (!atomic_load(&active) || !may_keep_report() || atomic_flag_test_and_set(&entered)) return;
   length = 0;
   put("exception ");
   put(name);
@@ -190,7 +233,7 @@ void if_crash_write_exception(const char *name, const char *reason, const uintpt
   put("reason ");
   put(reason);
   end_line();
-  put_time();
+  put_process();
   static uintptr_t frames[MAX_FRAMES];
   int kept = count < MAX_FRAMES ? count : MAX_FRAMES;
   for (int i = 0; i < kept; i++) frames[i] = addresses[i] ? addresses[i] - 1 : 0;

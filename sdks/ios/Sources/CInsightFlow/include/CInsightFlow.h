@@ -15,8 +15,16 @@ double if_process_start(void);
 // True when iOS started the process ahead of time ("prewarming"): its age then says nothing about launch time.
 bool if_process_prewarmed(void);
 
+// True when iOS started the process for some work in the background, such as a silent push: nobody is looking at the app.
+bool if_process_in_background(void);
+
 // Writes a report to `path` when the process dies of a signal, then hands over to the handler that was there before.
-void if_crash_install(const char *path);
+// `launch` (in ms since 1970) tells the next process which one it was.
+//
+// `consent` is the file with the person's answer to the consent question, as long as nobody has read it: a dying process
+// then does so itself. Without a "yes" in it nothing is written, nor without the file when consent `is_needed`. NULL when
+// it is known that reports may be kept.
+void if_crash_install(const char *path, uint64_t launch, const char *consent, bool is_needed);
 
 // Stops writing reports. Handlers installed by others stay in place.
 void if_crash_uninstall(void);
@@ -24,8 +32,9 @@ void if_crash_uninstall(void);
 // Gives the calling thread a spare stack, so that running out of stack space can be reported too.
 void if_crash_protect_thread(void);
 
-// Notes which libraries are loaded, so that a report can name them. Cheap when nothing new was loaded.
-void if_crash_note_images(void);
+// Notes which libraries are loaded, so that a report can name them. With `only_app` that is just the app itself, which
+// takes no time. Cheap when nothing new was loaded.
+void if_crash_note_images(bool only_app);
 
 // Writes the report of an uncaught Objective-C exception. The abort() that follows does not replace it.
 void if_crash_write_exception(const char *name, const char *reason, const uintptr_t *addresses, int count);

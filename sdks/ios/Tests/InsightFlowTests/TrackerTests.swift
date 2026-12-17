@@ -6,14 +6,31 @@ final class TrackerTests: XCTestCase {
     private var tracker: Tracker!
 
     override func setUp() {
-        tracker = launch(Memory(at: Moment.at(0).ms))
+        tracker = launch(Memory(at: Moment.at(0).ms), at: 0)
     }
 
-    private func launch(_ memory: Memory, project: ProjectSettings = ProjectSettings()) -> Tracker {
+    /// Whatever happened, a visit begins with opening the app, and nothing is dated before what came before it.
+    override func tearDown() {
+        for visit in Dictionary(grouping: events, by: { $0.session }).values {
+            XCTAssertEqual(visit[0].name, "$app_open")
+            XCTAssertGreaterThan(visit.count, 1, "a visit with nothing in it")
+            XCTAssertEqual(visit.map { $0.ms }, visit.map { $0.ms }.sorted(), "\(visit.map { $0.name })")
+        }
+    }
+
+    /// A new process, `seconds` being when it started the SDK. `crash` is the report the last one left.
+    private func launch(_ memory: Memory, at seconds: Double, after crash: CrashReport? = nil, project: ProjectSettings = ProjectSettings()) -> Tracker {
         let settings = Settings(options: InsightFlowOptions(), project: project)
         let tracker = Tracker(app: "com.example.shop", memory: memory, settings: settings) { [unowned self] in self.events.append($0) }
-        tracker.begin()
+        if let crash = crash { tracker.recover(crash) }
+        tracker.begin(launch: Moment.at(seconds).ms)
         return tracker
+    }
+
+    /// The report of a process that had started the SDK at `launch`.
+    private func crash(at seconds: Double, launch: Double, inBackground: Bool = false) -> CrashReport {
+        let error = ErrorReport(message: "Cart total is not a number", source: "Cart.swift:4", stack: "", fatal: true)
+        return CrashReport(error: error, ms: Moment.at(seconds).ms, launch: Moment.at(launch).ms, wasInBackground: inBackground)
     }
 
     private func open(at seconds: Double, cold: Bool = true, screen name: String? = "Home") {
@@ -63,6 +80,16 @@ final class TrackerTests: XCTestCase {
         XCTAssertNil(events[0].properties["start_ms"])
     }
 
+    func testNothingComesBeforeTheOpening() {
+        // The app named its screen and reported something before it started the SDK.
+        show("Home", at: 0)
+        tracker.handle(.track(name: "migrated", .none), at: .at(1))
+        open(at: 5, screen: nil)
+        XCTAssertEqual(names, ["$app_open", "$pageview", "migrated"])
+        XCTAssertEqual(Set(events.map { $0.ms }), [Moment.at(5).ms])
+        XCTAssertEqual(tracker.memory.session?.start, Moment.at(5).ms)
+    }
+
     func testTimeInTheBackgroundDoesNotCount() {
         open(at: 0)
         tracker.tick(at: .at(15))
@@ -103,7 +130,7 @@ final class TrackerTests: XCTestCase {
     func testRestartWithinHalfAnHourContinuesTheSession() {
         open(at: 0)
         tracker.tick(at: .at(15))
-        tracker = launch(tracker.memory)
+        tracker = launch(tracker.memory, at: 60)
         open(at: 60)
         XCTAssertEqual(Set(events.map { $0.session }).count, 1)
         XCTAssertEqual(all("$pageview").count, 2, "the screen of the last process is not on display any more")
@@ -208,7 +235,7 @@ final class TrackerTests: XCTestCase {
     func testMaskAllText() {
         var project = ProjectSettings()
         project.maskAllText = true
-        tracker = launch(tracker.memory, project: project)
+        tracker = launch(tracker.memory, at: 0, project: project)
         open(at: 0)
         tap("Ann Smith", at: 1)
         XCTAssertEqual(events.last?.properties["selector"] as? String, "Button")
@@ -221,14 +248,62 @@ final class TrackerTests: XCTestCase {
         open(at: 0)
         tracker.tick(at: .at(15))
         let memory = tracker.memory // what the process had saved when it died
-        events = []
-        let next = Tracker(app: "com.example.shop", memory: memory, settings: tracker.settings) { [unowned self] in self.events.append($0) }
-        next.recover(ErrorReport(message: "Cart total is not a number", source: "Cart.swift:4", stack: "", fatal: true), at: Moment.at(20).ms)
-        XCTAssertEqual(names, ["$engagement", "$exception"])
-        XCTAssertEqual(events[0].properties["engaged_ms"] as? Int, 5000)
-        XCTAssertEqual(events[1].properties["fatal"] as? Bool, true)
-        XCTAssertEqual(events[1].fields["p"] as? String, memory.view?.id)
-        XCTAssertEqual(events[1].session, memory.session?.id)
+        tracker = launch(memory, at: 40, after: crash(at: 20, launch: 0))
+        XCTAssertEqual(names, ["$app_open", "$pageview", "$engagement", "$engagement", "$exception"])
+        XCTAssertEqual(events[3].properties["engaged_ms"] as? Int, 5000)
+        XCTAssertEqual(events[4].properties["fatal"] as? Bool, true)
+        XCTAssertEqual(events[4].fields["p"] as? String, memory.view?.id)
+        XCTAssertEqual(events[4].ms, Moment.at(20).ms)
+        XCTAssertEqual(events[4].session, memory.session?.id)
+    }
+
+    func testCrashBeforeTheFirstFrame() {
+        tracker.handle(.foreground(cold: true), at: .at(0.1))
+        show("Home", at: 0.2)
+        tracker = launch(tracker.memory, at: 30, after: crash(at: 0.3, launch: 0))
+        XCTAssertEqual(names, ["$app_open", "$engagement", "$exception"])
+        XCTAssertEqual(events[0].properties["cold"] as? Bool, true)
+        XCTAssertEqual(events.map { $0.ms }, [100, 300, 300].map { Moment.at(0).ms + $0 })
+        open(at: 30)
+        XCTAssertEqual(names.suffix(2), ["$app_open", "$pageview"])
+        XCTAssertEqual(Set(events.map { $0.session }).count, 1, "they tried again: the same visit")
+    }
+
+    func testCrashBeforeAnythingWasSaved() {
+        tracker = launch(Memory(at: Moment.at(10).ms), at: 60, after: crash(at: 10.2, launch: 10))
+        XCTAssertEqual(names, ["$app_open", "$exception"])
+        XCTAssertEqual(events.map { $0.ms }, [10_000, 10_200].map { Moment.at(0).ms + $0 })
+        XCTAssertEqual(events[0].properties["cold"] as? Bool, true)
+        open(at: 60)
+        XCTAssertEqual(Set(events.map { $0.session }).count, 1)
+        close(at: 70)
+
+        // The next time too, but then they leave it at that for an hour.
+        tracker = launch(tracker.memory, at: 80 + 3600, after: crash(at: 80.5, launch: 80))
+        open(at: 80 + 3600)
+        XCTAssertEqual(names.suffix(4), ["$app_open", "$exception", "$app_open", "$pageview"])
+        XCTAssertEqual(Set(events.map { $0.session }).count, 2)
+        XCTAssertEqual(events.suffix(4).map { $0.session == events[0].session }, [true, true, false, false])
+    }
+
+    func testCrashLongAfterTheLastVisitIsAVisitOfItsOwn() {
+        open(at: 0)
+        close(at: 10)
+        tracker = launch(tracker.memory, at: 4 * 3600, after: crash(at: 2 * 3600 + 1, launch: 2 * 3600))
+        open(at: 4 * 3600)
+        XCTAssertEqual(names.suffix(4), ["$app_open", "$exception", "$app_open", "$pageview"])
+        XCTAssertEqual(Set(events.map { $0.session }).count, 3)
+        XCTAssertEqual(tracker.memory.visitor.visits, 3)
+    }
+
+    func testCrashThatNobodySawIsNoVisit() {
+        open(at: 0)
+        close(at: 10)
+        tracker = launch(tracker.memory, at: 3 * 3600, after: crash(at: 2 * 3600 + 1, launch: 2 * 3600, inBackground: true))
+        XCTAssertEqual(names.last, "$app_background")
+        open(at: 3 * 3600)
+        XCTAssertEqual(names.suffix(3), ["$app_open", "$pageview", "$exception"], "the next visit reports it")
+        XCTAssertEqual(Set(events.map { $0.session }).count, 2)
     }
 
     func testCaughtErrorIsNotFatal() {

@@ -9,6 +9,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             let options = InsightFlowOptions()
             options.debug = true
             InsightFlow.start(projectId: key, apiHost: host, options: options)
+            // IF_CRASH_AT_LAUNCH: the worst moment, when the SDK has read and stored nothing yet.
+            if environment["IF_CRASH_AT_LAUNCH"] != nil { fatalError("There is no price list") }
         }
         return true
     }

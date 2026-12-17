@@ -8,11 +8,6 @@ final class Tracker {
     /// A link explains the screen that follows it, not one much later.
     private static let linkLife: TimeInterval = 10
 
-    private struct Opening {
-        let cold: Bool
-        let at: Moment
-    }
-
     private(set) var memory: Memory
     var settings: Settings
 
@@ -24,7 +19,6 @@ final class Tracker {
     /// Foreground time is counted up to this uptime; nil in the background.
     private var countedTo: TimeInterval?
     private var unreported = 0.0
-    private var opening: Opening?
     private var waiting: [(signal: Signal, at: Moment)] = []
     private var link: (link: Link, at: Moment)?
     private var openedBy: Link?
@@ -39,23 +33,45 @@ final class Tracker {
 
     var isInForeground: Bool { countedTo != nil }
 
+    private var opening: Opening? {
+        get { memory.opening }
+        set { memory.opening = newValue }
+    }
+
     // MARK: Launch
 
-    /// Files the report of the crash that ended the previous process under the visit and the screen it happened in. Comes
-    /// before `begin`, while `memory` still describes that process.
-    func recover(_ crash: ErrorReport, at ms: Int64) {
-        guard let session = memory.session, ms >= session.start, !session.isOver(at: ms) else { return }
-        let moment = Moment(ms: ms, up: 0)
+    /// Files the report of the crash that ended the last process under the visit and the screen it happened in. Comes
+    /// before `begin`, while `memory` is still what that process had saved.
+    func recover(_ crash: CrashReport) {
+        let ms = crash.ms, moment = Moment(ms: ms, up: 0)
+        if memory.launch != crash.launch {
+            // It died before it had saved anything: this is about the process before.
+            memory.view = nil
+            memory.counting = nil
+            opening = crash.wasInBackground ? nil : Opening(cold: true, at: Moment(ms: min(crash.launch, ms), up: 0))
+        }
+        if let opened = opening {
+            // It died before its first frame, and people saw that happen.
+            opening = nil
+            if memory.session?.isOver(at: opened.at.ms) ?? true { startSession(at: opened.at) }
+            send("$app_open", ["cold": opened.cold], at: opened.at)
+        }
+        guard let session = memory.session, ms >= session.start, !session.isOver(at: ms) else {
+            // Between two visits, in the background. Nobody was there, so the next visit reports it.
+            return waiting.append((.error(crash.error), moment))
+        }
         if let from = memory.counting, ms > from {
             // Time is reported every 15 seconds; this is what had not been reported when the process died.
             send("$engagement", ["engaged_ms": min(ms - from, 30_000)], at: moment)
         }
-        report(crash, at: moment)
+        report(crash.error, at: moment)
         memory.session?.last = max(session.last, ms)
     }
 
     /// A new process: nothing is on display yet.
-    func begin() {
+    func begin(launch: Int64) {
+        memory.launch = launch
+        memory.opening = nil
         memory.view = nil
         memory.counting = nil
         memory.session?.restarts += 1

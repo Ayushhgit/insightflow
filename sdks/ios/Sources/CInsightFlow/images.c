@@ -25,6 +25,7 @@ typedef struct {
 static _Atomic(table_t *) table;
 static table_t *retired;
 static uint32_t noted;
+static atomic_flag noting = ATOMIC_FLAG_INIT;
 
 // Libraries that explain a crash in the section Apple's crash logs quote from, most telling first.
 static const char *const speakers[] = {"libswiftCore.dylib", "libc++abi.dylib", "libsystem_malloc.dylib", "libdispatch.dylib"};
@@ -68,9 +69,8 @@ static bool read_image(const struct mach_header_64 *header, const char *path, im
   return image->end > image->start;
 }
 
-void if_crash_note_images(void) {
-  uint32_t total = _dyld_image_count();
-  if (total == noted) return;
+static void note_images(uint32_t total) {
+  if (total <= noted) return;
   table_t *next = calloc(1, sizeof(table_t) + total * sizeof(image_t));
   if (!next) return;
   for (uint32_t i = 0; i < total; i++) {
@@ -80,6 +80,13 @@ void if_crash_note_images(void) {
   table_t *previous = atomic_exchange(&table, next);
   free(retired);
   retired = previous;
+}
+
+void if_crash_note_images(bool only_app) {
+  // Whoever comes second can do without.
+  if (atomic_flag_test_and_set(&noting)) return;
+  note_images(only_app ? 1 : _dyld_image_count()); // the app is the first image
+  atomic_flag_clear(&noting);
 }
 
 static void put_uuid(const uint8_t *uuid, char *out) {

@@ -28,6 +28,27 @@ final class DeliveryTests: ServerTestCase {
         XCTAssertTrue(stack.contains("CartViewController.breakThings()"), stack)
     }
 
+    func testCrashRightAfterTheStart() {
+        app.launchEnvironment["IF_CRASH_AT_LAUNCH"] = "1"
+        launchAndCrash()
+        app.launchEnvironment["IF_CRASH_AT_LAUNCH"] = nil
+        app.launch()
+
+        let facts = properties(of: event("$exception"))
+        XCTAssertEqual(facts["message"] as? String, "Fatal error: There is no price list")
+        XCTAssertEqual(facts["fatal"] as? Bool, true)
+        let stack = facts["stack"] as? String ?? ""
+        XCTAssertTrue(stack.contains("AppDelegate.application("), stack)
+        _ = event("$pageview")
+        let first = server.events.prefix(4)
+        XCTAssertEqual(first.map { $0["n"] as? String }, ["$app_open", "$exception", "$app_open", "$pageview"])
+        XCTAssertEqual(first.map { properties(of: $0)["cold"] as? Bool }, [true, nil, true, nil])
+        XCTAssertEqual(Set(first.map { $0["s"] as? String }).count, 1, "they tried again at once: the same visit")
+        let times = first.compactMap { $0["t"] as? Int64 }
+        XCTAssertEqual(times, times.sorted())
+        XCTAssertLessThan(times[1], times[2], "the crash has its own time")
+    }
+
     func testLinkThatStartsTheApp() throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("needs XCUIApplication.open") }
         app.open(try XCTUnwrap(URL(string: "cornershop://offers/may?utm_source=mail&utm_medium=email&token=s3cret#top")))

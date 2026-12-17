@@ -32,7 +32,7 @@ final class TapTargetTests: WindowTestCase {
             view.frame = CGRect(x: 20, y: 100 + 60 * CGFloat(i), width: 240, height: 44)
             box.addSubview(view)
         }
-        show(box)
+        show(view: box)
 
         var tap = try target(middle(pay))
         XCTAssertEqual([tap.type, tap.id, tap.label], ["Button", "pay", "Pay now"])
@@ -56,7 +56,7 @@ final class TapTargetTests: WindowTestCase {
         card.addSubview(title)
         card.addSubview(price)
         box.addSubview(card)
-        show(box)
+        show(view: box)
         let tap = try target(middle(price))
         XCTAssertEqual([tap.type, tap.id, tap.label], ["View", "card", "₹180"])
         let beside = try target(CGPoint(x: 100, y: 500))
@@ -77,7 +77,7 @@ final class TapTargetTests: WindowTestCase {
         blocked.addSubview(inner)
         box.addSubview(masked)
         box.addSubview(blocked)
-        show(box)
+        show(view: box)
         var tap = try target(middle(masked))
         XCTAssertEqual([tap.type, tap.id, tap.label], ["Button", "account", nil])
         tap = try target(middle(inner))
@@ -134,7 +134,7 @@ final class TapTargetTests: WindowTestCase {
     }
 
     func testAlerts() throws {
-        show(UIView(frame: window.bounds))
+        show(view: UIView(frame: window.bounds))
         let alert = UIAlertController(title: "Delete?", message: nil, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Delete", style: .destructive))
         alert.addAction(UIAlertAction(title: "Keep", style: .cancel))

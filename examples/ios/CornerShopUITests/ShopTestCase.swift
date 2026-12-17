@@ -10,8 +10,16 @@ class ShopTestCase: XCTestCase {
 
     /// Xcode counts a crash of the app as a failure of the test. Here it is part of the plan.
     override func record(_ issue: XCTIssue) {
-        if crashIsExpected, issue.compactDescription.lowercased().contains("crash") { return }
+        let text = issue.compactDescription.lowercased()
+        if crashIsExpected, ["crash", "failed to launch", "not running"].contains(where: { text.contains($0) }) { return }
         super.record(issue)
+    }
+
+    /// Starts the app, which does not survive that.
+    func launchAndCrash() {
+        crashIsExpected = true
+        app.launch()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 60), "the app should have crashed")
     }
 
     /// Crashes the app, in the cart.

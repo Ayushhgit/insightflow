@@ -9,6 +9,8 @@ struct CartError: Error {
 final class ClientTests: XCTestCase {
     private let root = temporaryFolder()
     private var server = FakeServer()
+    /// How much later than now it is.
+    private var later = 0.0
 
     override func tearDown() {
         try? FileManager.default.removeItem(at: root)
@@ -17,7 +19,11 @@ final class ClientTests: XCTestCase {
     private func launch(_ configure: (InsightFlowOptions) -> Void = { _ in }) -> Client {
         server = FakeServer()
         let server = self.server
-        let client = Client(root: root) { _ in server.post }
+        let clock = { [unowned self] () -> Moment in
+            let now = Moment.now()
+            return Moment(ms: now.ms + Int64(self.later * 1000), up: now.up + self.later)
+        }
+        let client = Client(root: root, post: { _ in server.post }, clock: clock)
         let options = InsightFlowOptions()
         options.captureErrors = false // the test runner has handlers of its own
         configure(options)
@@ -43,8 +49,21 @@ final class ClientTests: XCTestCase {
         settle(client)
     }
 
+    private func events(_ upload: Int) -> [[String: Any]] {
+        server.heads[upload]["e"] as? [[String: Any]] ?? []
+    }
+
     private func names(_ upload: Int) -> [String] {
-        (server.heads[upload]["e"] as? [[String: Any]] ?? []).compactMap { $0["n"] as? String }
+        events(upload).compactMap { $0["n"] as? String }
+    }
+
+    /// Leaves what a process leaves that crashes some seconds ago, half a second after it started the SDK.
+    private func leaveCrash(_ seconds: Double) throws -> Int64 {
+        let storage = Storage(app: AppInfo.bundleId, project: "if_test", root: root)
+        let launch = Moment.now().ms - Int64(seconds * 1000)
+        storage.prepare()
+        try Data("signal 5\ntime \(launch + 500)\nlaunch \(launch)\n".utf8).write(to: storage.path("crash.txt"))
+        return launch
     }
 
     /// The names of the files on the device.
@@ -105,6 +124,23 @@ final class ClientTests: XCTestCase {
         client.flush()
         settle(client)
         XCTAssertEqual(names(1), ["$app_open", "$pageview", "early"], "the visit starts when they agree")
+    }
+
+    func testCallsThatWaitedForConsentMakeOneVisit() {
+        let client = launch { $0.requireConsent = true }
+        client.receive(.track(name: "early", .none))
+        open(client)
+        later = 3 * 60 * 60 // the question stayed on the screen
+        let asked = Moment.now().ms + 3 * 60 * 60_000
+        client.receive(.track(name: "late", .none))
+        client.setConsent(true)
+        settle(client)
+        answer(client)
+        client.flush()
+        settle(client)
+        XCTAssertEqual(names(1), ["$app_open", "$pageview", "early", "late"])
+        XCTAssertEqual(Set(events(1).compactMap { $0["s"] as? String }).count, 1)
+        for event in events(1) { XCTAssertGreaterThanOrEqual(event["t"] as? Int64 ?? 0, asked) }
     }
 
     func testProjectCanRequireConsent() {
@@ -171,6 +207,42 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(Set((server.heads[0]["e"] as? [[String: Any]] ?? []).compactMap { $0["s"] as? String }).count, 1)
     }
 
+    func testCrashRightAfterTheFirstStart() throws {
+        let start = try leaveCrash(60)
+        let client = launch { $0.captureErrors = true }
+        defer { stopCatchingCrashes(client) }
+        open(client)
+        XCTAssertEqual(Set(server.heads[0].keys), ["k", "t", "e"], "the settings of the project come first, as always")
+        answer(client)
+        XCTAssertEqual(names(1), ["$app_open", "$exception"], "sent at once: the app may crash again")
+        XCTAssertEqual(events(1).map { $0["t"] as? Int64 }, [start, start + 500])
+        XCTAssertEqual(server.heads[1]["fs"] as? Int64, start)
+        answer(client)
+        XCTAssertEqual(names(2), ["$app_open", "$pageview"])
+        XCTAssertEqual(Set((events(1) + events(2)).compactMap { $0["s"] as? String }).count, 1)
+        XCTAssertFalse(stored.contains("crash.txt"))
+    }
+
+    func testNoCrashIsKeptWithoutConsent() throws {
+        _ = try leaveCrash(60)
+        let client = launch {
+            $0.captureErrors = true
+            $0.requireConsent = true
+        }
+        defer { stopCatchingCrashes(client) }
+        XCTAssertEqual(stored, [])
+        client.setConsent(true)
+        open(client)
+        answer(client)
+        XCTAssertEqual(names(1), ["$app_open", "$pageview"])
+    }
+
+    /// Takes the signal handlers away.
+    private func stopCatchingCrashes(_ client: Client) {
+        client.setConsent(false)
+        settle(client)
+    }
+
     func testLeavingUploadsAtOnce() {
         let client = launch()
         open(client)
@@ -200,6 +272,7 @@ final class ClientTests: XCTestCase {
 
     func testCaughtErrors() {
         let client = launch { $0.captureErrors = true }
+        defer { stopCatchingCrashes(client) }
         open(client)
         answer(client)
         client.capture(CartError(total: .nan), ["cart": 7, "message": "mine"], source: "Shop/Cart.swift:12")
@@ -207,14 +280,12 @@ final class ClientTests: XCTestCase {
         answer(client)
         client.flush()
         settle(client)
-        let event = (server.heads[2]["e"] as? [[String: Any]])?.last
+        let event = events(2).last
         let facts = event?["pr"] as? [String: Any]
         XCTAssertEqual(event?["n"] as? String, "$exception")
         XCTAssertEqual(facts?["message"] as? String, "CartError: CartError(total: nan)")
         XCTAssertEqual(facts?["source"] as? String, "Shop/Cart.swift:12")
         XCTAssertEqual(facts?["fatal"] as? Bool, false)
         XCTAssertEqual(facts?["cart"] as? Int, 7)
-        client.setConsent(false) // takes the signal handlers away
-        settle(client)
     }
 }
