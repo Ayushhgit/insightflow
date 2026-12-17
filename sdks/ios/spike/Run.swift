@@ -8,54 +8,74 @@ final class Probe {
     init(_ w: UIWindow) { window = w }
 
     func run() {
-        log("AX voiceOver=\(UIAccessibility.isVoiceOverRunning) switch=\(UIAccessibility.isSwitchControlRunning)")
-        details()
-        shoot("home")
         let host = UIHostingController(rootView: ProductView())
-        log("hosting class \(NSStringFromClass(type(of: host))) | \(String(describing: type(of: host))) bundle=\(Bundle(for: type(of: host)).bundlePath)")
-        nav.pushViewController(host, animated: true)
-        log("coordinator after push \(nav.transitionCoordinator != nil)")
-        after(0.25) { self.shoot("product-mid"); log("coordinator mid push \(self.nav.transitionCoordinator != nil)") }
+        nav.pushViewController(host, animated: false)
         after(2) {
             self.shoot("product")
-            log("--- views"); self.views(self.window, 0)
-            log("--- layers of hosting view"); self.layers(host.view.layer, 0)
-            log("--- ax")
-            let t0 = CACurrentMediaTime()
-            var budget = 120
-            self.ax(host.view, 0, &budget)
-            log("ax walk \((CACurrentMediaTime() - t0) * 1000) ms")
+            log("--- views"); self.views(host.view, 0)
+            log("--- layers"); self.layers(host.view.layer, 0)
+            log("ax elements=\(host.view.accessibilityElements?.count ?? -1)")
             self.hitTests(host.view)
+            self.texts(host.view.layer)
+            self.reflect(host.view!, "hosting", limit: 60000)
         }
-        after(3) {
-            var budget = 120
-            log("--- ax second pass"); self.ax(host.view, 0, &budget)
-            let a = UIAlertController(title: "Delete card?", message: "This cannot be undone", preferredStyle: .alert)
-            a.addAction(UIAlertAction(title: "Delete", style: .destructive))
-            a.addAction(UIAlertAction(title: "Keep", style: .cancel))
-            host.present(a, animated: true)
+        after(6) { self.nav.pushViewController(UIHostingController(rootView: ListScreen()), animated: false) }
+        after(8) {
+            log("--- list"); self.views(self.nav.topViewController!.view, 0)
+            self.texts(self.nav.topViewController!.view.layer)
+            log("done"); exit(0)
         }
-        after(4) {
-            self.windows("alert"); self.shootAll("alert")
-            host.dismiss(animated: false)
-            self.nav.popViewController(animated: false)
+    }
+
+    /// Every layer or view that may draw SwiftUI text, and where in it the text can be found.
+    func texts(_ l: CALayer) {
+        let owner: AnyObject = l.delegate is UIView ? l.delegate! as AnyObject : l
+        let name = "\(type(of: owner))"
+        if name.contains("Drawing") || name.contains("Graphics") || name.contains("Text") || name.contains("Image") {
+            shape(owner, name)
+            reflect(owner, name, limit: 6000)
+            if owner !== l { reflect(l, "layer of " + name, limit: 6000) }
         }
-        after(5) {
-            (self.window.viewWithTag(7) as! UITextField).becomeFirstResponder()
+        l.sublayers?.forEach { texts($0) }
+    }
+
+    var shaped = Set<String>()
+    func shape(_ root: Any, _ name: String) {
+        guard shaped.count < 4, shaped.insert(name).inserted else { return }
+        var lines = 0
+        func walk(_ v: Any, _ label: String, _ d: Int) {
+            guard d < 9, lines < 160 else { return }
+            lines += 1
+            let m = Mirror(reflecting: v)
+            let text = String(describing: v).prefix(60).replacingOccurrences(of: "\n", with: " ")
+            log("shape " + String(repeating: " ", count: d) + "\(label): \(String(describing: type(of: v)).prefix(90)) [\(m.displayStyle.map { "\($0)" } ?? "-")] \(text)")
+            var c: Mirror? = m
+            while let cur = c { for (i, child) in cur.children.prefix(14).enumerated() { walk(child.value, child.label ?? "[\(i)]", d + 1) }; c = cur.superclassMirror }
         }
-        after(7) {
-            self.windows("keyboard"); self.shootAll("keyboard")
-            self.window.endEditing(true)
-            self.nav.present(UIHostingController(rootView: ListScreen()), animated: true)
+        walk(root, name, 0)
+    }
+
+    func reflect(_ root: Any, _ label: String, limit: Int) {
+        let wanted = ["Add to cart", "Size guide", "In cart", "tap me", "Row number", "Gift wrap"]
+        var queue: [(Any, String, Int)] = [(root, label, 0)]
+        var next = 0, found = 0
+        var seen = Set<ObjectIdentifier>()
+        let t = CACurrentMediaTime()
+        while next < queue.count, next < limit, found < 12 {
+            let (value, path, depth) = queue[next]
+            next += 1
+            let mirror = Mirror(reflecting: value)
+            if mirror.displayStyle == .class, !seen.insert(ObjectIdentifier(value as AnyObject)).inserted { continue }
+            if let s = value as? NSAttributedString { found += 1; log("FOUND attributed \(path) = \(s.string)"); continue }
+            if let s = value as? String { if wanted.contains(where: { s.contains($0) }) { found += 1; log("FOUND string \(path) = \(s)") }; continue }
+            guard depth < 22 else { continue }
+            var m: Mirror? = mirror
+            while let cur = m {
+                for (i, c) in cur.children.prefix(80).enumerated() { queue.append((c.value, path + "." + (c.label ?? "[\(i)]"), depth + 1)) }
+                m = cur.superclassMirror
+            }
         }
-        after(9) {
-            self.shootAll("sheet")
-            log("--- list ax"); var budget = 80
-            self.ax(self.nav.presentedViewController!.view, 0, &budget)
-            self.views(self.nav.presentedViewController!.view, 0)
-            self.nav.dismiss(animated: true)
-        }
-        after(10.5) { self.timing(); log("done"); exit(0) }
+        log("reflect \(label) visited=\(next) found=\(found) \((CACurrentMediaTime() - t) * 1000) ms")
     }
 
     func after(_ s: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: f) }

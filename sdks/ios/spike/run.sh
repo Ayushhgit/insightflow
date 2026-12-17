@@ -20,14 +20,8 @@ xcrun simctl boot "$ID"
 xcrun simctl bootstatus "$ID" -b > /dev/null
 xcrun simctl install "$ID" build/Probe.app
 run() { (SIMCTL_CHILD_MODE=$1 xcrun simctl launch --console-pty "$ID" dev.insightflow.probe > "$OUT/$1.txt" 2>&1 & P=$!; for _ in $(seq 1 "$2"); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill $P 2>/dev/null || true); xcrun simctl terminate "$ID" dev.insightflow.probe 2>/dev/null || true; }
+run url 240
 run probe 60
-run trap 15
-run fatal 15
-run nil 15
-run exception 15
-xcrun simctl openurl "$ID" "ifprobe://product/1?utm_source=newsletter" || true
-sleep 8
-xcrun simctl io "$ID" screenshot "$OUT/after-openurl.png" || true
 DATA=$(xcrun simctl get_app_container "$ID" dev.insightflow.probe data)
 cp -R "$DATA/Documents" "$OUT/documents"
 xcrun simctl shutdown "$ID"; xcrun simctl delete "$ID"
