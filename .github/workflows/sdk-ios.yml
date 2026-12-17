@@ -1,0 +1,28 @@
+name: iOS SDK
+
+on:
+  push:
+    branches: [apps-ios]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, ios: 18 }
+          - { os: macos-26, ios: 26 }
+          - { os: xcode-27, ios: 27 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash sdks/ios/spike/run.sh "$RUNNER_TEMP/probe" ${{ matrix.ios }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: probe-${{ matrix.os }}
+          path: ${{ runner.temp }}/probe
