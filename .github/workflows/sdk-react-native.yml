@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
       - run: npm ci --prefix sdk --no-audit --no-fund && npm run build --prefix sdk
-      - run: npm ci --no-audit --no-fund && npm run typecheck && npm test && npm run build
+      - run: npm ci --no-audit --no-fund && npm run typecheck && npm run build && npm test
         working-directory: sdks/react-native
 
   android:
