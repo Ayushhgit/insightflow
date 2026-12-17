@@ -42,6 +42,7 @@ final class TextTests: XCTestCase {
         XCTAssertNil(ScreenName.from(hosting: "UIHostingController<ModifiedContent<ProductView, _PaddingLayout>>"))
         XCTAssertNil(ScreenName.from(hosting: "UIHostingController<AnyView>"))
         XCTAssertNil(ScreenName.from(hosting: "MFMailComposeViewController"))
+        XCTAssertNil(ScreenName.from(hosting: "ListController<Order>"))
     }
 
     func testJSONFromAnything() {

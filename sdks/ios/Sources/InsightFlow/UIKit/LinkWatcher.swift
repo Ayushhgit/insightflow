@@ -46,7 +46,7 @@ final class LinkWatcher {
                 }
                 return unsafeBitCast(original(), to: Create.self)(scene, selector, session, options)
             }
-            return block
+            return imp_implementationWithBlock(block)
         }
     }
 
@@ -60,7 +60,7 @@ final class LinkWatcher {
                 self?.open(contexts.anyObject() as? UIOpenURLContext)
                 unsafeBitCast(original(), to: Call.self)(delegate, openURLs, scene, contexts)
             }
-            return block
+            return imp_implementationWithBlock(block)
         }
         let carryOn = #selector(UISceneDelegate.scene(_:continue:))
         Hook.wrap(type, carryOn) { original in
@@ -68,7 +68,7 @@ final class LinkWatcher {
                 self?.open(activity)
                 unsafeBitCast(original(), to: Call.self)(delegate, carryOn, scene, activity)
             }
-            return block
+            return imp_implementationWithBlock(block)
         }
     }
 
@@ -83,7 +83,7 @@ final class LinkWatcher {
                 self?.open(url as URL, referrer: source.map { "ios-app://\($0)" })
                 return unsafeBitCast(original(), to: Open.self)(delegate, openURL, app, url, options)
             }
-            return block
+            return imp_implementationWithBlock(block)
         }
         typealias Continue = @convention(c) (AnyObject, Selector, UIApplication, NSUserActivity, AnyObject) -> Bool
         let carryOn = #selector(UIApplicationDelegate.application(_:continue:restorationHandler:))
@@ -92,7 +92,7 @@ final class LinkWatcher {
                 self?.open(activity)
                 return unsafeBitCast(original(), to: Continue.self)(delegate, carryOn, app, activity, handler)
             }
-            return block
+            return imp_implementationWithBlock(block)
         }
     }
 }

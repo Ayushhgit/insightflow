@@ -54,7 +54,7 @@ final class ScreenWatcher {
                 unsafeBitCast(original(), to: Call.self)(controller, selector, animated)
                 self?.look()
             }
-            return block
+            return imp_implementationWithBlock(block)
         }
     }
 
@@ -67,7 +67,7 @@ final class ScreenWatcher {
                 unsafeBitCast(original(), to: Call.self)(controller, selector, size, coordinator)
                 if controller.parent == nil { coordinator.animate(alongsideTransition: nil) { _ in self?.resized() } }
             }
-            return block
+            return imp_implementationWithBlock(block)
         }
     }
 
@@ -122,12 +122,7 @@ final class ScreenWatcher {
         let isNew = controller !== top
         top = controller
 
-        var inside = named.last
-        if !ScreenWatcher.isHosting(controller) {
-            // A SwiftUI view with a name of its own may fill a controller of the app.
-            inside = named.last { anchors.object(forKey: $0.id as NSUUID)?.isDescendant(of: controller.view) ?? false }
-        }
-        if let inside = inside {
+        if let inside = named.last(where: { isNamed($0, in: controller) }) {
             if isNew || inside != lastNamed { tell(inside.screen) }
             lastNamed = inside
         } else if isNew, namesControllers {
@@ -135,6 +130,12 @@ final class ScreenWatcher {
             show(controller)
         }
         given = nil
+    }
+
+    /// Whether a SwiftUI screen is inside a controller. Right after it appeared, its view may not be in place yet.
+    private func isNamed(_ screen: Named, in controller: UIViewController) -> Bool {
+        guard let view = anchors.object(forKey: screen.id as NSUUID), view.window != nil else { return ScreenWatcher.isHosting(controller) }
+        return view.isDescendant(of: controller.view)
     }
 
     private func show(_ controller: UIViewController) {
@@ -150,7 +151,7 @@ final class ScreenWatcher {
 
     private static func name(of controller: UIViewController) -> String? {
         let type = String(describing: Swift.type(of: controller))
-        return isAppsOwn(controller) ? ScreenName.from(className: type) : ScreenName.from(hosting: type)
+        return ScreenName.from(hosting: type) ?? (isAppsOwn(controller) ? ScreenName.from(className: type) : nil)
     }
 
     private func tell(_ screen: Screen) {

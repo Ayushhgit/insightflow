@@ -12,18 +12,16 @@ enum Hook {
         }
     }
 
-    /// `make` returns the new implementation as a block. It gets a function that returns the implementation to pass the call
-    /// on to. Returns false when the class has no such method.
-    @discardableResult
-    static func wrap(_ type: AnyClass, _ selector: Selector, _ make: (_ original: @escaping () -> IMP) -> Any) -> Bool {
-        guard let method = class_getInstanceMethod(type, selector) else { return false }
+    /// `make` returns the new implementation. It gets a function that returns the one to pass the call on to. Does nothing
+    /// when the class has no such method.
+    static func wrap(_ type: AnyClass, _ selector: Selector, _ make: (_ original: @escaping () -> IMP) -> IMP) {
+        guard let method = class_getInstanceMethod(type, selector) else { return }
         let original = Original(method_getImplementation(method))
-        let block = imp_implementationWithBlock(make { original.implementation })
+        let added = make { original.implementation }
         // An inherited method gets an override in this class, which leaves the superclass alone.
-        if !class_addMethod(type, selector, block, method_getTypeEncoding(method)) {
-            original.implementation = method_setImplementation(method, block)
+        if !class_addMethod(type, selector, added, method_getTypeEncoding(method)) {
+            original.implementation = method_setImplementation(method, added)
         }
-        return true
     }
 }
 #endif

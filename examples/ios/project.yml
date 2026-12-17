@@ -1,0 +1,89 @@
+# Corner Shop, the example every InsightFlow SDK is tested with (see e2e/apps/README.md). To open it in Xcode:
+#
+#   brew install xcodegen
+#   xcodegen && open CornerShop.xcodeproj
+#
+# Put your project key and the address of your server into IF_KEY and IF_HOST, in the environment variables of the scheme.
+name: CornerShop
+options:
+  deploymentTarget:
+    iOS: "15.0"
+packages:
+  InsightFlow:
+    path: ../..
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.2.3"
+    CURRENT_PROJECT_VERSION: "45"
+    GENERATE_INFOPLIST_FILE: YES
+    CODE_SIGN_STYLE: Automatic
+targets:
+  CornerShop:
+    type: application
+    platform: iOS
+    sources: [CornerShop]
+    dependencies:
+      - package: InsightFlow
+    info:
+      path: CornerShop/Info.plist
+      properties:
+        CFBundleDisplayName: Corner Shop
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Shop
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+        CFBundleURLTypes:
+          - CFBundleURLName: shop
+            CFBundleURLSchemes: [cornershop]
+        # The server of a developer runs on their own machine, without a certificate.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.insightflow.cornershop
+        SWIFT_OBJC_BRIDGING_HEADER: CornerShop/CornerShop-Bridging-Header.h
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        # The unit tests use the SDK inside the app, so all of it has to be there.
+        DEAD_CODE_STRIPPING: NO
+        ENABLE_DEBUG_DYLIB: NO
+  CornerShopTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [CornerShopTests]
+    dependencies:
+      - target: CornerShop
+      - package: InsightFlow
+        link: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.insightflow.cornershop.tests
+  CornerShopUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [CornerShopUITests]
+    dependencies:
+      - target: CornerShop
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.insightflow.cornershop.uitests
+schemes:
+  CornerShop:
+    build:
+      targets:
+        CornerShop: all
+        CornerShopTests: [test]
+        CornerShopUITests: [test]
+    run:
+      environmentVariables:
+        - { variable: IF_KEY, value: "", isEnabled: true }
+        - { variable: IF_HOST, value: "http://localhost:5190", isEnabled: true }
+    test:
+      targets: [CornerShopTests, CornerShopUITests]

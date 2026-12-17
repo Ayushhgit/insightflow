@@ -13,19 +13,23 @@ concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   package:
-    name: Package (${{ matrix.os }})
+    name: Package, ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26]
+        os: [xcode-27]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - run: xcodebuild -version && swift --version
-      - name: Compile for iPhone
+      - run: xcodebuild -version && swift --version && ls -d /Applications/Xcode*
+      - name: Compile for iPhone and iPad
         run: xcodebuild build -quiet -scheme InsightFlow -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGNING_ALLOWED=NO
       - name: Compile for Mac Catalyst
         if: always()
@@ -33,3 +37,53 @@ jobs:
       - name: Unit tests
         if: always()
         run: swift test
+
+  app:
+    name: Corner Shop on a simulator
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the app and its tests
+        id: build
+        run: |
+          echo "SIMULATOR=$(bash examples/ios/boot-simulator.sh)" | tee -a "$GITHUB_ENV"
+          source "$GITHUB_ENV"
+          export SIMULATOR
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
+          (cd examples/ios && xcodegen --quiet)
+          bash examples/ios/test.sh build
+      - name: Pictures, labels and screens
+        run: bash examples/ios/test.sh CornerShopTests
+      - name: Crashes, links and a server in trouble
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash examples/ios/test.sh CornerShopUITests/DeliveryTests
+      - uses: ./.github/actions/server
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      - name: Play the scenario
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          xcrun simctl uninstall "$SIMULATOR" dev.insightflow.cornershop
+          TEST_RUNNER_IF_KEY=$IF_KEY TEST_RUNNER_IF_HOST=$IF_HOST bash examples/ios/test.sh CornerShopUITests/ScenarioTests
+      - name: Check what arrived
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          npx playwright install chromium
+          npx playwright test -c playwright.apps.config.ts
+        working-directory: e2e
+        env:
+          IF_PLATFORM: ios
+          IF_FRAMEWORK: ios
+          IF_PICTURES: image
+      - name: Log of the simulator
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: xcrun simctl spawn "$SIMULATOR" log show --last 40m --style compact --predicate 'process == "CornerShop"' > "$RUNNER_TEMP/ios/logs/simulator.log" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ios
+          path: |
+            e2e/test-results/
+            ${{ runner.temp }}/server.log
+            ${{ runner.temp }}/ios/logs/
+            ${{ runner.temp }}/ios/*.xcresult

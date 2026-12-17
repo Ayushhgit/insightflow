@@ -42,7 +42,7 @@ final class TouchWatcher {
                 if event.type == .touches { self?.see(event, in: window) }
                 unsafeBitCast(original(), to: Call.self)(window, selector, event)
             }
-            return block
+            return imp_implementationWithBlock(block)
         }
     }
 

@@ -10,7 +10,8 @@ enum ScreenName {
     /// "UIHostingController<ProductView>" → "Product". nil when what it shows is not a single view of the app.
     static func from(hosting className: String) -> String? {
         let parts = className.components(separatedBy: CharacterSet(charactersIn: "<>"))
-        guard parts.count == 3, parts[2].isEmpty, !parts[1].contains(","), !["AnyView", "EmptyView"].contains(parts[1]) else { return nil }
+        guard parts.count == 3, parts[0].hasSuffix("HostingController"), parts[2].isEmpty, !parts[1].contains(","),
+              !["AnyView", "EmptyView"].contains(parts[1]) else { return nil }
         return readable(parts[1], without: ["View", "Screen"])
     }
 

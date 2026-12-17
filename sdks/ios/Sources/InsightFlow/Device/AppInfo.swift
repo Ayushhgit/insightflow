@@ -15,16 +15,16 @@ enum AppInfo {
 
     /// Where the app was installed from.
     private static var store: String? {
-        let receipt = Bundle.main.appStoreReceiptURL
         #if targetEnvironment(simulator)
         return "development"
         #elseif os(macOS) || targetEnvironment(macCatalyst)
         // Without a receipt it was built here or downloaded from a website.
-        return receipt.map { FileManager.default.fileExists(atPath: $0.path) } == true ? "app_store" : nil
+        guard let receipt = Bundle.main.appStoreReceiptURL, FileManager.default.fileExists(atPath: receipt.path) else { return nil }
+        return "app_store"
         #else
         // Apple removes the profile when it signs an app for the App Store or TestFlight.
         if Bundle.main.path(forResource: "embedded", ofType: "mobileprovision") != nil { return "development" }
-        return receipt?.lastPathComponent == "sandboxReceipt" ? "testflight" : "app_store"
+        return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" ? "testflight" : "app_store"
         #endif
     }
 }

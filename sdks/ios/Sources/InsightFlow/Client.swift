@@ -445,13 +445,14 @@ final class Client {
     }
 
     private func updateWatching() {
-        var next = Watching()
         let settings = self.settings
-        next.maskInputs = settings.maskInputs
-        next.maskText = settings.maskText
-        // While the settings are on their way, taps are noticed and held; pictures would be too large for that.
-        next.taps = settings.clicks && (phase == .asking || phase == .running)
-        if let running = running, phase == .running { next.pictures = recorded(running) != nil && !running.frames.isFull }
+        let next = Watching(
+            // While the settings are on their way, taps are noticed and held; pictures would be too large for that.
+            taps: settings.clicks && (phase == .asking || phase == .running),
+            pictures: running.map { recorded($0) != nil && !$0.frames.isFull } ?? false,
+            maskInputs: settings.maskInputs,
+            maskText: settings.maskText
+        )
         guard next != watching else { return }
         watching = next
         let tell = tellWatchers
