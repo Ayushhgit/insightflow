@@ -34,7 +34,6 @@ jobs:
         working-directory: e2e
       - name: Any-language client end to end
         run: |
-          node e2e/apps/setup.mjs
           node e2e/apps/play-node.mjs
           cd e2e && npx playwright test -c playwright.apps.config.ts
         env:
