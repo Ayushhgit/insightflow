@@ -43,8 +43,8 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
-      - name: Format
-        if: matrix.name == 'newest Flutter'
+      - name: Formatted as "dart format" does it
+        if: matrix.name == 'newest Flutter' && !cancelled()
         run: |
           dart format .
           git diff > "$RUNNER_TEMP/format.patch"
@@ -54,3 +54,34 @@ jobs:
         with:
           name: format
           path: ${{ runner.temp }}/format.patch
+      - name: Ready for pub.dev
+        if: matrix.name == 'newest Flutter' && !cancelled()
+        run: dart pub publish --dry-run
+      - name: The lowest versions of its dependencies
+        if: matrix.name == 'oldest Flutter' && !cancelled()
+        run: |
+          flutter pub downgrade
+          flutter analyze lib
+
+  example:
+    name: Example app (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [web, linux]
+    defaults:
+      run:
+        working-directory: examples/flutter
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Tools for Linux apps
+        if: matrix.target == 'linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq clang cmake ninja-build pkg-config libgtk-3-dev
+      - run: flutter create --platforms=${{ matrix.target }} --org dev.insightflow --project-name cornershop .
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build ${{ matrix.target }} --release --dart-define=IF_KEY=if_example

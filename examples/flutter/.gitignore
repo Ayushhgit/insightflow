@@ -1,0 +1,22 @@
+.dart_tool/
+.flutter-plugins-dependencies
+.idea/
+*.iml
+/build/
+pubspec.lock
+
+# Made by "flutter create". Only the Android manifest is ours.
+/.metadata
+/android/*
+!/android/app/
+/android/app/*
+!/android/app/src/
+/android/app/src/*
+!/android/app/src/main/
+/android/app/src/main/*
+!/android/app/src/main/AndroidManifest.xml
+/ios/
+/linux/
+/macos/
+/web/
+/windows/

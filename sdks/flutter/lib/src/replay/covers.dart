@@ -60,20 +60,24 @@ class CoverFinder {
   void _visitField(StatefulElement element, EditableText field) {
     final editable = (element.state as EditableTextState).renderEditable;
     final isObscured = _wasObscured[element] = field.obscureText || (_wasObscured[element] ?? false);
-    final isPrivate = isObscured ||
-        field.keyboardType == TextInputType.emailAddress ||
-        field.keyboardType == TextInputType.phone ||
-        field.keyboardType == TextInputType.visiblePassword ||
-        (field.autofillHints ?? const []).any(_privateHint.hasMatch);
     // What is on the screen can be a frame behind the field's value.
     final hasContent = field.controller.text.isNotEmpty || (editable.text?.toPlainText() ?? '').isNotEmpty;
-    if (isObscured || (hasContent && (allInputs || isPrivate))) {
+    if (isObscured || (hasContent && (allInputs || _isPrivate(field)))) {
       _add(_place(editable, (Offset.zero & editable.size).inflate(2)));
     } else if (editable.hasFocus && !hasContent) {
       // The blinking cursor would make every picture a new one. It is painted as if it were always on.
       final cursor = editable.getLocalRectForCaret(const TextPosition(offset: 0));
       _add(_place(editable, cursor), color: field.cursorColor);
     }
+  }
+
+  static bool _isPrivate(EditableText field) {
+    const keyboards = [TextInputType.emailAddress, TextInputType.phone, TextInputType.visiblePassword];
+    if (keyboards.contains(field.keyboardType)) return true;
+    // TextField and CupertinoTextField tell the system's autofill what they are for, but not always this widget.
+    final client = field.autofillClient;
+    final hints = client?.textInputConfiguration.autofillConfiguration.autofillHints ?? field.autofillHints;
+    return hints != null && hints.any(_privateHint.hasMatch);
   }
 
   void _coverText(RenderParagraph paragraph) {

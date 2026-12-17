@@ -99,12 +99,14 @@ void main() {
   testWidgets('what is private is painted over before the picture is encoded', (tester) async {
     await pump(
       tester,
-      const Row(
-        children: [
-          InsightFlowMask(child: ColoredBox(color: Color(0xFFFF0000), child: SizedBox(width: 101, height: 77))),
-          SizedBox(width: 50),
-          ColoredBox(color: Color(0xFF0000FF), child: SizedBox(width: 101, height: 77)),
-        ],
+      const Center(
+        child: Row(
+          children: [
+            InsightFlowMask(child: ColoredBox(color: Color(0xFFFF0000), child: SizedBox(width: 101, height: 77))),
+            SizedBox(width: 50),
+            ColoredBox(color: Color(0xFF0000FF), child: SizedBox(width: 101, height: 77)),
+          ],
+        ),
       ),
     );
     final (_, colours) = await take(tester);

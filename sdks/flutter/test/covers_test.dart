@@ -2,6 +2,7 @@
 // ignore_for_file: deprecated_member_use
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:insightflow/insightflow.dart';
@@ -57,6 +58,7 @@ void main() {
         (const TextField(keyboardType: TextInputType.emailAddress), true),
         (const TextField(keyboardType: TextInputType.phone), true),
         (const TextField(autofillHints: [AutofillHints.creditCardNumber]), true),
+        (const CupertinoTextField(autofillHints: [AutofillHints.creditCardNumber]), true),
         (const TextField(autofillHints: [AutofillHints.addressCity]), false),
       ]) {
         await pump(tester, SizedBox(key: UniqueKey(), width: 300, child: widget));

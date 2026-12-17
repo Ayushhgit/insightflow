@@ -70,7 +70,7 @@ class Client with WidgetsBindingObserver {
   /// Key of the boundary around the app, once `InsightFlowApp` is on the screen.
   GlobalKey? window;
 
-  late InsightFlowOptions _options;
+  InsightFlowOptions _options = const InsightFlowOptions();
   late String _projectKey;
   late Api _api;
   late Launch _launch;
@@ -536,6 +536,6 @@ class Client with WidgetsBindingObserver {
   }
 
   void _log(String message) {
-    if (_phase != _Phase.idle && _options.debug) debugPrint('[InsightFlow] $message');
+    if (_options.debug) debugPrint('[InsightFlow] $message');
   }
 }

@@ -52,6 +52,7 @@ class _World {
   _World(this.tester);
 
   final WidgetTester tester;
+  final List<http.Request> requests = [];
   final List<Upload> uploads = [];
   Map<String, Object?> config = {};
   int status = 200;
@@ -64,9 +65,8 @@ class _World {
   Map<String, Object?> get lastProps => events.last['pr']! as Map<String, Object?>;
 
   Future<http.Response> _answer(http.Request request) async {
-    expect(request.url, Uri.parse('https://if.example/i'));
-    expect(request.headers['content-type'], startsWith('text/plain'));
     if (!isOnline) throw http.ClientException('offline');
+    requests.add(request);
     uploads.add(Upload(request.bodyBytes));
     return http.Response(jsonEncode({'ok': 1, 'accepted': 1, 'config': config}), status);
   }
@@ -165,6 +165,8 @@ void main() {
 
   scene('the first launch asks for the settings before it says anything about the person', (it) async {
     await it.launch();
+    expect(it.requests.map((request) => '${request.method} ${request.url}').toSet(), {'POST https://if.example/i'});
+    expect(it.requests.first.headers['content-type'], startsWith('text/plain'));
     expect(it.uploads, hasLength(2));
     expect(it.uploads.first.fields.keys, ['k', 't', 'e']);
     expect(it.uploads.first.events, isEmpty);
@@ -232,10 +234,12 @@ void main() {
   scene('the app goes to the background and comes back through a link', (it) async {
     await it.launch(app: const Directionality(textDirection: TextDirection.ltr, child: Text('shop')));
     await it.wait(5);
+    await it.flush();
     it.uploads.clear();
+    await it.wait(5);
     await it.become(AppLifecycleState.paused);
     expect(it.names, [r'$engagement', r'$app_background']);
-    expect(it.events.first['pr'], {'engaged_ms': inInclusiveRange(5000, 5400)});
+    expect(it.events.first['pr'], {'engaged_ms': 5000});
     await it.wait(60);
     expect(it.uploads, hasLength(1), reason: 'nothing happens in the background');
 
