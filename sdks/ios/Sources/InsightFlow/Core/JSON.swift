@@ -77,7 +77,8 @@ enum JSON {
         guard value.isFinite else { return "null" }
         if value == value.rounded(), abs(value) < 1e15 { return String(Int64(value)) }
         // A Float turned into a Double shows digits it never had: 0.1 becomes 0.10000000149011612.
-        return CFNumberGetType(number as CFNumber) == .float32Type ? "\(number.floatValue)" : "\(value)"
+        let isFloat = [.float32Type, .floatType].contains(CFNumberGetType(number as CFNumber))
+        return isFloat ? "\(number.floatValue)" : "\(value)"
     }
 
     static func quote(_ string: String, to out: inout String) {

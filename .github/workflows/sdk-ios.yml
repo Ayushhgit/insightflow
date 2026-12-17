@@ -2,28 +2,34 @@ name: iOS SDK
 
 on:
   push:
-    branches: [apps-ios]
+    branches: [main, apps, apps-ios]
+    paths: [Package.swift, InsightFlow.podspec, sdks/ios/**, examples/ios/**, e2e/apps/**, .github/workflows/sdk-ios.yml, .github/actions/server/**]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  probe:
+  package:
+    name: Package (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: macos-15, ios: 18 }
-          - { os: macos-15, ios: 17, download: "17.5" }
-          - { os: macos-26, ios: 26 }
-          - { os: xcode-27, ios: 27 }
+        os: [macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - run: bash sdks/ios/spike/run.sh "$RUNNER_TEMP/probe" ${{ matrix.ios }} ${{ matrix.download }}
-      - uses: actions/upload-artifact@v7
+      - run: xcodebuild -version && swift --version
+      - name: Compile for iPhone
+        run: xcodebuild build -quiet -scheme InsightFlow -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGNING_ALLOWED=NO
+      - name: Compile for Mac Catalyst
         if: always()
-        with:
-          name: probe-ios-${{ matrix.ios }}
-          path: ${{ runner.temp }}/probe
+        run: xcodebuild build -quiet -scheme InsightFlow -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGNING_ALLOWED=NO
+      - name: Unit tests
+        if: always()
+        run: swift test

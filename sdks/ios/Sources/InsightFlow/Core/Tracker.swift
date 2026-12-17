@@ -133,7 +133,11 @@ final class Tracker {
         let address: String? = openedBy.map { Links.clean($0.url) }
         send("$app_open", ["cold": opened.cold, "start_ms": time, "link": address], at: opened.at, url: first.map { url(of: $0) })
         openedBy = nil
-        if let screen = current { show(screen, at: opened.at) }
+        // The time until the first screen was there counts for that screen.
+        if let screen = first {
+            current = screen
+            show(screen, at: opened.at)
+        }
         for item in held { handle(item.signal, at: item.at.ms < opened.at.ms ? opened.at : item.at) }
     }
 
