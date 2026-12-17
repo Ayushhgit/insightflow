@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:ui' show FramePhase;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -30,27 +32,37 @@ class Launch {
   /// Calls [whenShown] after the first frame, or at once when there has been one.
   void begin(void Function() whenShown) {
     final binding = WidgetsBinding.instance;
-    if (binding.firstFrameRasterized) {
+    if (kIsWeb ? _isDrawn(binding) : binding.firstFrameRasterized) {
       isShown = true;
       return whenShown();
     }
+    if (kIsWeb) return _waitInBrowser(binding, whenShown);
     late final TimingsCallback onFrames;
     onFrames = (timings) {
       binding.removeTimingsCallback(onFrames);
-      _shown(timings.first);
+      _shown(timings.first.timestampInMicroseconds(FramePhase.rasterFinishWallTime) ~/ 1000);
       whenShown();
     };
     binding.addTimingsCallback(onFrames);
   }
 
+  /// In a browser Flutter reports the first frame only together with a later one. A page on which nothing moves draws
+  /// no other until somebody touches it.
+  void _waitInBrowser(WidgetsBinding binding, void Function() whenShown) => binding.addPostFrameCallback((_) {
+        if (!_isDrawn(binding)) return _waitInBrowser(binding, whenShown);
+        _shown(now());
+        Timer.run(whenShown); // the browser shows the frame first
+      });
+
+  static bool _isDrawn(WidgetsBinding binding) => binding.rootElement != null && binding.debugDidSendFirstFrameEvent;
+
   /// The app is in the background before anybody has seen it.
   void wentAway() => _wasInBackground = true;
 
-  void _shown(FrameTiming frame) {
+  void _shown(int drawnAt) {
     isShown = true;
     final reportedAt = now();
-    // The exact moment, except on the web, where this clock does not count from the epoch.
-    final drawnAt = frame.timestampInMicroseconds(FramePhase.rasterFinishWallTime) ~/ 1000;
+    // The clock of the device may have been set in between.
     final shownAt = drawnAt >= openedAt && drawnAt <= reportedAt ? drawnAt : reportedAt;
     if (_wasInBackground || shownAt - openedAt > _slowestMs) {
       openedAt = shownAt;
