@@ -28,12 +28,13 @@ export interface Framework {
   signs: string;
   /** Where the full guide is. */
   guide: string;
-  /** How to hide something private on the screen. */
-  mask: string;
+  /** What is hidden on its own, and how to hide more. */
+  privacy: string;
   steps: (p: InstallInput) => InstallStep[];
 }
 
 const exampleId = (p: InstallInput) => p.appId || "com.example.app";
+const hide = (how: string) => `What people type is hidden by default. To hide anything else, ${how}.`;
 
 export const FRAMEWORKS: Framework[] = [
   {
@@ -42,7 +43,7 @@ export const FRAMEWORKS: Framework[] = [
     name: "React Native, with or without Expo",
     signs: "package.json has react-native",
     guide: `${REPO}/tree/main/sdks/react-native#readme`,
-    mask: "wrap it in <InsightFlowMask>, imported from the same package",
+    privacy: hide("wrap it in <InsightFlowMask>, imported from the same package"),
     steps: (p) => [
       {
         title: "Install the package",
@@ -77,11 +78,11 @@ export const FRAMEWORKS: Framework[] = [
     name: "Flutter",
     signs: "pubspec.yaml",
     guide: `${REPO}/tree/main/sdks/flutter#readme`,
-    mask: "wrap it in InsightFlowMask(child: …)",
+    privacy: hide("wrap it in InsightFlowMask(child: …)"),
     steps: (p) => [
       {
         title: "Add the package",
-        text: "Then run flutter pub get.",
+        text: "Then run flutter pub get. The app needs Flutter 3.24 or newer.",
         code: [
           {
             label: "pubspec.yaml",
@@ -91,16 +92,17 @@ export const FRAMEWORKS: Framework[] = [
       },
       {
         title: "Start it in place of runApp",
+        text: "If your app does not use the network yet, add the INTERNET permission to AndroidManifest.xml: Flutter allows it in debug builds only.",
         code: [
           {
             label: "lib/main.dart",
             code:
               "import 'package:insightflow/insightflow.dart';\n\n" +
               "void main() => InsightFlow.runApp(\n" +
-              "      const MyApp(),\n" +
-              `      projectId: '${p.publicKey}',\n` +
-              `      apiHost: '${p.origin}',\n` +
-              "    );",
+              "  const MyApp(),\n" +
+              `  projectId: '${p.publicKey}',\n` +
+              `  apiHost: '${p.origin}',\n` +
+              ");",
           },
         ],
       },
@@ -117,7 +119,7 @@ export const FRAMEWORKS: Framework[] = [
     name: "Native Android, Kotlin or Java, Views or Compose",
     signs: "build.gradle with com.android.application",
     guide: `${REPO}/tree/main/sdks/android#readme`,
-    mask: 'set android:tag="if-mask" in a layout, or Modifier.testTag("if-mask") in Compose',
+    privacy: hide('set android:tag="if-mask" in a layout, or Modifier.testTag("if-mask") in Compose'),
     steps: (p) => [
       {
         title: "Add the library",
@@ -125,7 +127,9 @@ export const FRAMEWORKS: Framework[] = [
         code: [
           {
             label: "settings.gradle.kts",
-            code: `dependencyResolutionManagement {\n  repositories {\n    // google(), mavenCentral() …\n    maven("${p.origin}/maven")\n  }\n}`,
+            code:
+              "dependencyResolutionManagement {\n  repositories {\n    // google(), mavenCentral() …\n" +
+              `    maven("${p.origin}/maven") {\n      content { includeGroup("io.github.ayushhgit") }\n    }\n  }\n}`,
           },
           { label: "app/build.gradle.kts", code: 'dependencies {\n  implementation("io.github.ayushhgit:insightflow-android:0.1.0")\n}' },
         ],
@@ -155,14 +159,14 @@ export const FRAMEWORKS: Framework[] = [
     name: "Native iOS, Swift or Objective-C, UIKit or SwiftUI",
     signs: "an .xcodeproj or .xcworkspace with Swift or Objective-C code",
     guide: `${REPO}/tree/main/sdks/ios#readme`,
-    mask: "add .insightFlowMask() to it in SwiftUI, or set insightFlowMasked = true on the view in UIKit",
+    privacy: hide("add .insightFlowMask() to it in SwiftUI, or set insightFlowMasked = true on the view in UIKit"),
     steps: (p) => [
       {
         title: "Add the package",
-        text: "In Xcode, choose File, Add Package Dependencies, and paste this address. With CocoaPods, use the line for your Podfile.",
+        text: "In Xcode, choose File, Add Package Dependencies, paste this address and pick the branch main. With CocoaPods, use the line for your Podfile.",
         code: [
           { label: "Package address", code: `${REPO}` },
-          { label: "Podfile", code: `pod 'InsightFlow', :git => '${REPO}.git'` },
+          { label: "Podfile", code: `pod 'InsightFlow', :git => '${REPO}.git', :branch => 'main'` },
         ],
       },
       {
@@ -197,7 +201,7 @@ export const FRAMEWORKS: Framework[] = [
     name: "Electron, Tauri, Capacitor, Ionic, Cordova, or your own pages in a WebView",
     signs: "package.json has electron, @tauri-apps/api, @capacitor/core or cordova",
     guide: `${REPO}/blob/main/docs/sdk-installation.md#apps-built-with-web-technology`,
-    mask: "add the attribute data-if-mask to the element",
+    privacy: hide("add the attribute data-if-mask to the element"),
     steps: (p) => [
       { title: "Install the package", code: [{ label: "Terminal", code: "npm install @insightflow/tracker" }] },
       {
@@ -234,7 +238,7 @@ export const FRAMEWORKS: Framework[] = [
     name: "Anything else that can send an HTTP request: Unity, .NET MAUI, Qt, games, command line tools",
     signs: "none of the above",
     guide: `${REPO}/blob/main/docs/app-protocol.md`,
-    mask: "leave it out of what you send",
+    privacy: "Nothing is recorded but what you send.",
     steps: (p) => [
       {
         title: "Send one request when the app opens",

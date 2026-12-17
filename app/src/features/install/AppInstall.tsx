@@ -53,7 +53,7 @@ export function AppInstall({ name, ...input }: InstallInput & { name: string }) 
             <TabsContent key={f.id} value={f.id} className="mt-5">
               <Steps framework={f} input={input} />
               <p className="mt-6 border-t pt-4 text-[13px] leading-relaxed text-muted-foreground">
-                What people type is hidden by default.{f.id !== "other" && <> To hide anything else, {f.mask}.</>}{" "}
+                {f.privacy}{" "}
                 <a href={f.guide} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
                   Full guide <ExternalLink className="size-3.5" aria-label="opens in a new tab" />
                 </a>
