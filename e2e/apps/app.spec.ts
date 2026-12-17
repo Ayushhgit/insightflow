@@ -151,6 +151,8 @@ test("pictures of every screen, for heatmaps and replay", async () => {
   const metas = replay.filter((e) => e.type === EventType.Meta).map((e) => pathOf((e.data as { href: string }).href));
   for (const s of new Set([HOME, PRODUCT, CART])) expect(metas).toContain(s);
   expect(replay.some((e) => e.type === EventType.Click)).toBe(true);
+  const restart = named("$app_open").filter((e) => e.props?.cold === true)[1].timestamp;
+  expect(replay.some((e) => e.type === EventType.Snapshot && e.timestamp > restart), "recording goes on after a restart").toBe(true);
   for (const s of new Set([HOME, PRODUCT, CART])) {
     const snap = await today(src).snapshot(s, rec.dv);
     expect(snap.doc_w).toBeGreaterThan(100);
