@@ -142,8 +142,8 @@ static void on_signal(int number, siginfo_t *info, void *context) {
   hand_over();
   errno = saved;
   // A faulting instruction runs again when this returns and then meets the previous handler with the original details.
-  // An abort is not repeated, so it has to be sent again.
-  if (number == SIGABRT) raise(number);
+  // A signal that some process sent (abort, kill) is not repeated, so it has to be sent again.
+  if (info && info->si_pid != 0) raise(number);
 }
 
 void if_crash_install(const char *path) {
