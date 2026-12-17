@@ -86,9 +86,10 @@ A screen is sent as a URL: `app://{bundle id}/{screen name}`, percent-encoded pe
 ("Product details"). Use the name of the screen, not its data: `/user/[id]` or `UserProfile`, never `/user/8231`.
 
 Deep links and campaigns: put `utm_source`, `utm_medium`, `utm_campaign` on the URL of the first screen view, and
-what opened the app in `r` (a web URL, or `android-app://com.whatsapp`). That fills the traffic source. In every URL you send
-(`url`, `r`, `link`), replace the values of query parameters whose name matches
-`/pass|pwd|token|secret|auth|session|key|email|card|cc|cvv|ssn|phone/i` with `[redacted]`, except `utm_*`.
+what opened the app in `r` (a web URL, or `android-app://com.whatsapp`). That fills the traffic source.
+
+Links that open an app often carry sign-in tokens, so clean every URL before sending it (`url`, `r`, `link`): drop the fragment,
+keep only `utm_*` query parameters, and replace path segments of 20 or more characters that contain a digit with `[redacted]`.
 
 ## Sessions and time
 
@@ -109,7 +110,7 @@ what opened the app in `r` (a web URL, or `android-app://com.whatsapp`). That fi
 | `$click` | a tap (finger moved less than 10 px, lifted within 500 ms) | `x`, `y` in the window, `ex`, `ey` position inside the element 0..1, `selector`, `text`, `tag` |
 | `$rageclick` | 3 or more taps within 1 s and 30 px, reported once when the burst ends | same, plus `clicks` |
 | `$deadclick` | optional: a tap on something tappable that changed nothing within 1 s | same as `$click` |
-| `$exception` | uncaught error or crash | `message`, `source` (file and line), `stack` (max 2000 characters), `fatal` |
+| `$exception` | uncaught error or crash, or `captureError()` for one the app caught | `message`, `source` (file and line), `stack` (max 2000 characters), `fatal` true when it ended the process |
 | `$identify` | `identify()` | traits |
 | any other name | `track()` | yours |
 
@@ -186,6 +187,13 @@ views the developer marked as masked or blocked, and all text when `mask_all_tex
 system protects (`FLAG_SECURE`).
 
 Which sessions to record: see [Sampling](#sampling).
+
+## API
+
+The same names on every platform, in the platform's own style: `start(projectId, apiHost, options)`, `screen(name, props)`,
+`track(event, props)`, `identify(userId, traits)`, `captureError(error, props)`, `reset()` on sign-out, `setConsent(granted)`,
+`flush()`, and a way to mark views as masked (drawn as a solid block, taps without label) or blocked (the same, and nothing
+inside is ever read). Calls made before the SDK is ready are queued; after consent is refused they do nothing.
 
 ## Minimal integration
 
