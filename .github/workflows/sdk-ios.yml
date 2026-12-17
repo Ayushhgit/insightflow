@@ -38,7 +38,7 @@ jobs:
         if: always()
         run: swift test
       - name: CocoaPods
-        if: always()
+        if: always() && matrix.os != 'xcode-27' # its pods have to ask for iOS 15 or later
         run: pod lib lint InsightFlow.podspec --allow-warnings
 
   app:

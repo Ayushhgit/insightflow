@@ -161,7 +161,7 @@ final class Tracker {
     /// Activity in the foreground prolongs the visit, or starts the next one when it has been open for a day.
     private func keepVisit(at now: Moment) {
         if memory.session?.isOver(at: now.ms) ?? true { continueInNewSession(at: now) }
-        memory.session?.last = max(memory.session?.last ?? 0, now.ms)
+        if let last = memory.session?.last, last < now.ms { memory.session?.last = now.ms }
     }
 
     private func continueInNewSession(at now: Moment) {
