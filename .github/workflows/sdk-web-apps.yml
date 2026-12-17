@@ -15,7 +15,8 @@ concurrency:
 
 env:
   IF_PICTURES: elements
-  IF_SCREENS: "/,/product/filter-coffee,/cart"
+  # The paths "/", "/product/filter-coffee" and "/cart", without the first slash: Git Bash on Windows would turn it into a folder.
+  IF_SCREENS: ",product/filter-coffee,cart"
 
 jobs:
   electron:

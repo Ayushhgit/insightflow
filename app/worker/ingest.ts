@@ -179,7 +179,7 @@ export function visitorDevice(raw: unknown, ua: UAInfo): VisitorDevice | null {
     dl: numIn(d.dl, 0, 100_000),
     rtt: numIn(d.rtt, 0, 100_000),
     sd: d.sd === 1 ? 1 : undefined,
-    mdl: str(d.mdl, 80),
+    mdl: str(d.mdl, 80) ?? str(ua.model, 80),
     osv: str(d.osv, 40),
     arch: str(d.arch, 40),
     bv: str(d.bv, 80),

@@ -48,8 +48,27 @@ describe("drawing", () => {
     const text = card.c[0] as ElementNode;
     expect(text.a.style).toContain("left:14px;top:18px;"); // inside the 2px border
     expect(text.a.style).toContain("font-size:17px;");
-    expect(text.a.style).toContain("white-space:nowrap;");
+    expect(text.a.style).toContain("white-space:pre;");
     expect(textIn(p.children)).toBe("Filter coffee");
+  });
+
+  it("leaves room for the dashboard's font, which may be wider than the app's", () => {
+    const hidden = { overflow: "hidden" }; // newer versions of React Native add it to every text
+    const s = new Screen(
+      app(
+        host("RCTText", [300, 10, 40, 20], { style: hidden }, "₹180"),
+        host("RCTText", [100, 40, 40, 20], { style: { ...hidden, textAlign: "center" }, numberOfLines: 1 }, "Cart"),
+        host("RCTText", [100, 70, 40, 20], { style: { ...hidden, backgroundColor: "#eee" }, numberOfLines: 1 }, "New"),
+        host("RCTText", [20, 100, 200, 44], { style: hidden }, "Two lines of text that fill their box"),
+      ),
+    );
+    const [price, cart, badge, text] = all(draw(s).children).filter((e) => e.c[0]?.t === 3).map((e) => e.a.style);
+    expect(price).toMatch(/^left:300px;top:10px;width:40px;/);
+    expect(price).not.toContain("overflow");
+    expect(cart).toMatch(/^left:97px;top:40px;width:46px;/);
+    expect(cart).toContain("text-overflow:ellipsis;");
+    expect(badge).toMatch(/^left:100px;top:70px;width:40px;/); // its box can be seen
+    expect(text).toContain("white-space:pre-wrap;overflow:hidden;");
   });
 
   it("draws what is inside views that Android left out on the old architecture", () => {
@@ -106,7 +125,7 @@ describe("drawing", () => {
           "RNSVGSvgViewAndroid",
           [50, 10, 24, 24],
           { vbWidth: 24, vbHeight: 24, minX: 0, minY: 0 },
-          host("RNSVGGroup", null, { propList: ["stroke", "strokeWidth", "fill"], stroke: { type: 0, payload: -16777216 }, strokeWidth: 2, fill: null }, host("RNSVGPath", null, { d: "M3 6h18", propList: [], fill: { type: 0, payload: -1 } })),
+          host("RNSVGGroup", null, { propList: ["stroke", "strokeWidth", "fill"], stroke: { type: 0, payload: -16777216 }, strokeWidth: 2, fill: null }, host("RNSVGPath", null, { d: "M3 6h18", fill: { type: 0, payload: -16777216 } })),
         ),
       ),
     );

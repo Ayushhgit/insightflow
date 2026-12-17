@@ -1,112 +1,36 @@
 /**
- * Modules the app may already have. Metro leaves a missing module out of the bundle only when its require stands directly
- * inside a try block and has a literal name, hence one function each.
+ * Modules the app may already have, loaded when they are first needed.
+ *
+ * Each require stands at the top level of a file in optional/, directly inside a try block, for two reasons:
+ *
+ * - Metro leaves a missing module out of the bundle only when its require is directly inside a try block.
+ * - When a module fails to load, Metro's require does not throw. It reports a fatal error, which closes a release build. Only
+ *   while another module is being loaded does it throw, and can the error be caught. That covers modules that are
+ *   installed but not built into the app and, before React Native 0.74 or so, those that are not installed at all.
  */
-/* eslint-disable @typescript-eslint/no-explicit-any */
-declare const require: (name: string) => any;
+import type { Any } from "./optional/main";
+declare const require: (name: string) => Any;
 
-const main = (m: any): any => m?.default ?? m;
-
-export function asyncStorage(): any {
+/** The files in optional/ never fail. The try is for places without a require: the unit tests. */
+const load = (file: () => Any): Any => {
   try {
-    return main(require("@react-native-async-storage/async-storage"));
+    return file();
   } catch {
-    return null;
+    return {};
   }
-}
+};
 
-export function mmkv(): any {
-  try {
-    return require("react-native-mmkv");
-  } catch {
-    return null;
-  }
-}
+export const asyncStorage = (): Any => load(() => require("./optional/async-storage")).asyncStorage ?? null;
+export const mmkv = (): Any => load(() => require("./optional/mmkv")).mmkv ?? null;
+export const sqliteKv = (): Any => load(() => require("./optional/sqlite")).sqliteKv ?? null;
+export const fileSystem = (): Any => load(() => require("./optional/file-system")).fileSystem ?? null;
 
-export function sqliteKv(): any {
-  try {
-    return main(require("expo-sqlite/kv-store"));
-  } catch {
-    return null;
-  }
-}
-
-export function legacyFileSystem(): any {
-  try {
-    return require("expo-file-system/legacy");
-  } catch {
-    return null;
-  }
-}
-
-export function oldFileSystem(): any {
-  try {
-    return require("expo-file-system");
-  } catch {
-    return null;
-  }
-}
-
-export function expoConstants(): any {
-  try {
-    return main(require("expo-constants"));
-  } catch {
-    return null;
-  }
-}
-
-export function expoApplication(): any {
-  try {
-    return require("expo-application");
-  } catch {
-    return null;
-  }
-}
-
-export function expoDevice(): any {
-  try {
-    return require("expo-device");
-  } catch {
-    return null;
-  }
-}
-
-export function expoLocalization(): any {
-  try {
-    return require("expo-localization");
-  } catch {
-    return null;
-  }
-}
-
-export function expoBattery(): any {
-  try {
-    return require("expo-battery");
-  } catch {
-    return null;
-  }
-}
-
-export function expoNetwork(): any {
-  try {
-    return require("expo-network");
-  } catch {
-    return null;
-  }
-}
-
-export function deviceInfo(): any {
-  try {
-    return main(require("react-native-device-info"));
-  } catch {
-    return null;
-  }
-}
-
-export function netInfo(): any {
-  try {
-    return main(require("@react-native-community/netinfo"));
-  } catch {
-    return null;
-  }
-}
+const device = (): Any => load(() => require("./optional/device"));
+export const expoConstants = (): Any => device().constants ?? null;
+export const expoApplication = (): Any => device().application ?? null;
+export const expoDevice = (): Any => device().device ?? null;
+export const expoLocalization = (): Any => device().localization ?? null;
+export const expoBattery = (): Any => device().battery ?? null;
+export const expoNetwork = (): Any => device().network ?? null;
+export const deviceInfo = (): Any => device().deviceInfo ?? null;
+export const netInfo = (): Any => device().netInfo ?? null;

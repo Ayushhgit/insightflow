@@ -156,7 +156,8 @@ export const ReplayPlayer = forwardRef<
 
   const scale = Math.min(avail.width / dims.width, avail.height / dims.height, 1) || 1;
 
-  useEffect(() => {
+  // Together with the frame around it, or the picture is off its frame until the next repaint.
+  useLayoutEffect(() => {
     const r = replayerRef.current;
     if (!r) return;
     r.wrapper.style.transform = `scale(${scale})`;

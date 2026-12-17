@@ -77,7 +77,7 @@ test("the app, its version and the device", async () => {
     expect(rec.os).toBe(PLATFORM === "ios" ? "iOS" : "Android");
     expect(rec.dx?.mdl).toBeTruthy();
   }
-  expect(rec.dx?.osv).toMatch(/^\d/);
+  if (PLATFORM !== "linux") expect(rec.dx?.osv ?? rec.dx?.uosv).toMatch(/^\d/); // browsers do not tell the version of a Linux system
   if (DISPLAY) {
     expect(rec.dx).toMatchObject({ sc: expect.stringMatching(/^\d+x\d+$/), vp: expect.stringMatching(/^\d+x\d+$/) });
     expect(rec.dx?.dpr).toBeGreaterThan(0);
