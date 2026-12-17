@@ -124,7 +124,6 @@ final class Windows {
       implements View.OnAttachStateChangeListener, ViewTreeObserver.OnDrawListener, ViewTreeObserver.OnWindowFocusChangeListener {
     private final View root;
     final Window window;
-    private boolean hasTouches;
 
     Watch(View root, Window known) {
       this.root = root;
@@ -139,7 +138,7 @@ final class Windows {
       ViewTreeObserver observer = root.getViewTreeObserver();
       observer.addOnDrawListener(this);
       observer.addOnWindowFocusChangeListener(this);
-      if (window != null && !hasTouches) hasTouches = TouchCallback.install(window, touches);
+      if (window != null) TouchCallback.install(window, touches);
       listener.onWindowsChanged();
     }
 
@@ -164,6 +163,7 @@ final class Windows {
 
     @Override
     public void onDraw() {
+      if (window != null) TouchCallback.install(window, touches);
       listener.onDraw(root);
     }
   }

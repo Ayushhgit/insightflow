@@ -26,12 +26,10 @@ final class TouchCallback implements Window.Callback {
     this.touches = touches;
   }
 
-  /** Returns false when the window has nobody to pass touches on to. */
-  static boolean install(Window window, Touches touches) {
+  /** Puts itself in front of the callback that is there. To be called again and again, because apps set new ones. */
+  static void install(Window window, Touches touches) {
     Window.Callback app = window.getCallback();
-    if (app == null) return false;
-    window.setCallback(new TouchCallback(app, window, touches));
-    return true;
+    if (app != null && !(app instanceof TouchCallback)) window.setCallback(new TouchCallback(app, window, touches));
   }
 
   @Override

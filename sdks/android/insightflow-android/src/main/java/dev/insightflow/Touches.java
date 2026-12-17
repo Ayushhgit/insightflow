@@ -38,6 +38,8 @@ final class Touches {
   private boolean severalFingers;
   private List<int[]> path = new ArrayList<>();
   private long sampledAt;
+  private int lastAction = -1;
+  private long lastAt;
 
   Touches(Listener listener) {
     this.listener = listener;
@@ -46,6 +48,10 @@ final class Touches {
   /** @param root the view the event is for; its own positions are relative to that */
   void onTouch(View root, MotionEvent event) {
     try {
+      // When an app has put a callback of its own around ours, we are behind that one and in front of it.
+      if (event.getAction() == lastAction && event.getEventTime() == lastAt) return;
+      lastAction = event.getAction();
+      lastAt = event.getEventTime();
       View base = listener.base();
       if (root == null || base == null) return;
       follow(root, base, event);

@@ -109,8 +109,8 @@ final class Camera {
     }
     try {
       layer.bitmap = Bitmap.createBitmap(layer.width, layer.height, Bitmap.Config.ARGB_8888);
-      if (layer.window != null) copyWindow(shot, layer, index);
-      else copyPopup(shot, layer, index);
+      if (Build.VERSION.SDK_INT >= COPIES_POPUPS_SINCE && layer.window == null) copyPopup(shot, layer, index);
+      else if (Build.VERSION.SDK_INT >= COPIES_SINCE) copyWindow(shot, layer, index);
     } catch (Throwable t) { // the window has just gone away
       copied(shot, index, false);
     }

@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
@@ -304,6 +305,23 @@ class DeviceTest {
         awaitPicture("/Dialogs")
         assertEquals("Delete", tap("Delete").getString("text"))
         assertEquals(listOf("/Dialogs"), screens())
+    }
+
+    @Test
+    fun tapsAreHeardOnceWhateverTheAppDoesToItsWindow() {
+        val stage = Phone.open<FormActivity> { stage ->
+            stage.setContentView(column(stage, label(stage, "First", PLAIN), label(stage, "Second", PLAIN)))
+        }
+        awaitPicture("/Form")
+        // Around ours: then every touch comes by twice.
+        Phone.onMain { stage.window.callback = object : Window.Callback by stage.window.callback {} }
+        Phone.onMain { stage.window.decorView.invalidate() }
+        tap("First")
+        // Instead of ours, as older versions of AppCompat do.
+        Phone.onMain { stage.window.callback = stage }
+        Phone.onMain { stage.window.decorView.invalidate() }
+        tap("Second")
+        assertEquals(listOf("First", "Second"), events("\$click").map { it.getJSONObject("pr").getString("text") })
     }
 
     @Test
