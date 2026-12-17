@@ -123,7 +123,8 @@ Showing the screen that is already showing (same name and same parameters) is no
 ### Tap targets
 
 `selector` groups taps on the same control, so it must be stable across launches: the developer's own id when there is
-one (`#login_button`), otherwise type and label (`Button "Add to cart"`). `text` is what the user sees on it: white space
+one (`#login_button`), otherwise type and label (`Button "Add to cart"`). An SDK that draws screens as elements sends a CSS
+selector that matches the drawn element (`#login_button`, `[aria-label="Add to cart"]`). `text` is what the user sees on it: white space
 collapsed, `[^\s@]+@[^\s@]+` replaced by `[email]`, runs of 6 or more digits by `[number]`, at most 60 characters. Never read
 the content of text inputs. Taps inside masked or blocked views, and all taps when `mask_all_text` is on, are sent without
 `text` and with a selector that has no label.
@@ -154,7 +155,9 @@ Heatmaps need a picture of each screen, and session replay is a sequence of such
 replay format of the web tracker ([replay-format.md](replay-format.md)), appended to the upload as frames:
 
 `[u32 index][u32 length][payload]`, big-endian. The payload is a JSON array of replay events, gzip-compressed, or plain
-JSON when the high bit of `index` is set. `index` counts up from 0 within a session.
+JSON when the high bit of `index` is set. `index` counts up from 0 within a session, and goes on counting when the app is
+restarted during the session: the dashboard drops repeated numbers. Gaps do no harm, so after a restart skip ahead of the
+last number you saved.
 
 Two ways to draw a screen:
 
