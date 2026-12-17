@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main, apps]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server, dashboard and web tracker
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/server
+      - name: Typecheck and unit tests
+        run: |
+          npm test --prefix sdk
+          npm run typecheck --prefix app
+          npm test --prefix app
+      - name: Browser
+        run: npx playwright install --with-deps chromium
+        working-directory: e2e
+      - name: Website end to end
+        run: npx playwright test
+        working-directory: e2e
+      - name: Any-language client end to end
+        run: |
+          node e2e/apps/setup.mjs
+          node e2e/apps/play-node.mjs
+          cd e2e && npx playwright test -c playwright.apps.config.ts
+        env:
+          IF_PLATFORM: linux
+          IF_FRAMEWORK: node
+          IF_PICTURES: none
+          IF_DISPLAY: "0"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: server
+          path: |
+            e2e/test-results/
+            ${{ runner.temp }}/server.log

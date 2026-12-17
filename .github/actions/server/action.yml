@@ -1,0 +1,41 @@
+name: InsightFlow server
+description: Installs and starts InsightFlow (Worker, Durable Objects, D1, dashboard) on port 5190 and creates an app project. Sets IF_KEY, IF_HOST and IF_PROJECT for the following steps.
+inputs:
+  device-host:
+    description: Address of this machine as the device under test sees it
+    default: http://localhost:5190
+  app-id:
+    description: Bundle id of the app under test
+    default: dev.insightflow.cornershop
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: |
+          app/package-lock.json
+          sdk/package-lock.json
+          e2e/package-lock.json
+    - name: Install
+      shell: bash
+      run: |
+        npm ci --prefix sdk --no-audit --no-fund
+        npm ci --prefix app --no-audit --no-fund
+        npm ci --prefix e2e --no-audit --no-fund
+        npm run build --prefix sdk
+    - name: Start the server
+      shell: bash
+      run: |
+        printf 'JWT_SECRET=%s\nPEPPER=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > app/.dev.vars
+        cd app
+        nohup npx cf dev -- --port 5190 --strictPort > "$RUNNER_TEMP/server.log" 2>&1 &
+        for i in $(seq 1 90); do
+          curl -sf http://localhost:5190/api/health > /dev/null && break
+          sleep 2
+        done
+        curl -sf http://localhost:5190/api/health || { cat "$RUNNER_TEMP/server.log"; exit 1; }
+    - name: Create an account and an app project
+      shell: bash
+      run: node e2e/apps/setup.mjs --device-host "${{ inputs.device-host }}" --id "${{ inputs.app-id }}"
