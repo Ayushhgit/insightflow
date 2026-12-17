@@ -12,5 +12,5 @@
       "@insightflow/replay": ["../sdk/src/replay/index.ts"]
     }
   },
-  "include": ["*.ts", "tests"]
+  "include": ["*.ts", "tests", "apps"]
 }

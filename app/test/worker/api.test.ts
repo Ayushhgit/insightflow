@@ -80,9 +80,9 @@ async function ingest(
   key: string,
   vid: string,
   events: unknown[],
-  opts: { rs?: string; frames?: Uint8Array[]; ua?: string; headers?: Record<string, string>; d?: unknown; cf?: Record<string, unknown> } = {},
+  opts: { rs?: string; frames?: Uint8Array[]; ua?: string; headers?: Record<string, string>; a?: unknown; d?: unknown; cf?: Record<string, unknown> } = {},
 ) {
-  const head = JSON.stringify({ k: key, v: vid, t: Date.now(), tz: "Asia/Kolkata", d: opts.d, rs: opts.rs, e: events });
+  const head = JSON.stringify({ k: key, v: vid, t: Date.now(), tz: "Asia/Kolkata", a: opts.a, d: opts.d, rs: opts.rs, e: events });
   const payload = concat([new TextEncoder().encode(head + "\n"), ...(opts.frames ?? [])]);
   const headers = new Headers({ "Content-Type": "text/plain", "User-Agent": opts.ua ?? CHROME, ...opts.headers });
   return exports.default.fetch(new Request(ORIGIN + "/i", { method: "POST", body: payload, headers, cf: opts.cf } as RequestInit));
@@ -408,6 +408,72 @@ describe("ingest", () => {
     expect(rec2.gx).not.toHaveProperty("ip");
     const settings = (await body(await api(`/api/projects/${p.id}`, { token: a.token }))).settings;
     expect(settings.store_ip).toBe(false);
+  });
+
+  it("records app sessions: screens, app version, platform, start time and where the app was opened from", async () => {
+    const a = await account();
+    const make = (body_: Record<string, unknown>) => api("/api/projects", { method: "POST", token: a.token, body: JSON.stringify({ organization_id: a.orgId, name: "Shop app", ...body_ }) });
+    const p = await body(await make({ kind: "app", domain: " com.Example.Shop " }), 201);
+    expect(p).toMatchObject({ kind: "app", domain: "com.example.shop" });
+    expect((await body(await make({}), 201)).kind).toBe("web");
+    await body(await make({ kind: "app", domain: "https://example.com/" }), 422);
+    await body(await make({ kind: "desktop" }), 422);
+
+    const vid = crypto.randomUUID();
+    const t0 = Date.now() - 9000;
+    const sid = sidAt(t0);
+    const day = dayOf(t0);
+    const screen = (name: string) => `app://com.example.shop/${encodeURIComponent(name)}`;
+    const app = { pl: "Android", id: "com.example.shop", v: "2.4.1", b: "241", fw: "flutter", sdk: "0.1.0", in: "com.android.vending", junk: "x" };
+    const d = { mf: "Google", mdl: "Pixel 8", osv: "15", api: 35, ff: "phone", sc: "412x915", vp: "412x868", fsz: 1.15, car: "Jio", bt: 64, bc: 1, emu: 1, mem: 8, vn: 3 };
+    const appEv = (name: string, at: number, url: string, extra: Record<string, unknown> = {}) => ev(name, sid, at, { url, vh: 868, dh: 868, dw: 412, ...extra });
+    const events = [
+      appEv("$app_open", t0, screen("Home"), { pr: { cold: true, start_ms: 812.4 } }),
+      appEv("$pageview", t0 + 10, screen("Home") + "?utm_source=diwali&utm_medium=social", { p: "view-1", r: "android-app://com.whatsapp" }),
+      appEv("$click", t0 + 2000, screen("Home"), { p: "view-1", pr: { selector: "#buy", text: "Buy now", x: 200, y: 700, ex: 0.5, ey: 0.5 } }),
+      appEv("$pageleave", t0 + 2100, screen("Home"), { p: "view-1", pr: { engaged_ms: 2100, total_engaged_ms: 2100, duration_ms: 2100 } }),
+      appEv("$pageview", t0 + 2110, screen("Product details"), { p: "view-2" }),
+      appEv("$exception", t0 + 3000, screen("Product details"), { p: "view-2", pr: { message: "Bad state: no element", source: "cart.dart:41" } }),
+      appEv("$engagement", t0 + 8000, screen("Product details"), { p: "view-2", pr: { engaged_ms: 5800 } }),
+      appEv("$app_background", t0 + 8000, screen("Product details"), { p: "view-2" }),
+    ];
+    const sent = await body(await ingest(p.public_key, vid, events, { a: app, d, ua: "ShopBot/1.0 Dart/3.9 (dart:io)" }));
+    expect(sent.accepted).toBe(8);
+    expect(sent.config).not.toHaveProperty("store_ip");
+
+    const rec = (await dayFile(a.token, p.id, day)).sessions.find((s) => s.id === sid)!;
+    expect(rec).toMatchObject({ os: "Android", br: "2.4.1", dv: "mobile", en: 7900, st: 812, ch: "social", rf: "whatsapp.com", us: "diwali", um: "social" });
+    expect(rec.ax).toEqual({ pl: "android", id: "com.example.shop", v: "2.4.1", b: "241", fw: "flutter", sdk: "0.1.0", in: "com.android.vending" });
+    expect(rec.dx).toEqual({ mf: "Google", mdl: "Pixel 8", osv: "15", api: 35, ff: "phone", sc: "412x915", vp: "412x868", fsz: 1.15, car: "Jio", bt: 64, bc: 1, emu: 1, mem: 8, vn: 3 });
+    expect(rec.pv.map((v) => v.p)).toEqual(["/Home", "/Product details"]);
+    expect(rec.pv[1]).toMatchObject({ en: 5800 });
+    expect(rec.ev.map((e) => e[1])).toEqual(["$app_open", "$pageview", "$click", "$pageview", "$exception", "$app_background"]);
+    expect(rec.er).toEqual([["Bad state: no element", "cart.dart:41"]]);
+
+    // Taps land on the screen's heatmap under its readable name.
+    const heat = await body(await api(`/api/data/heat?project_id=${p.id}&path=${encodeURIComponent("/Home")}&days=${day}`, { token: a.token }));
+    expect(heat.parts[0].d.mobile.clicks).toBe(1);
+
+    // App screens are only accepted from an app upload; a website's bot filter does not apply to apps.
+    expect((await body(await ingest(p.public_key, vid, [appEv("$pageview", Date.now(), screen("Home"))]))).accepted).toBe(0);
+    expect((await body(await ingest(p.public_key, vid, [ev("$pageview", sid, Date.now())], { ua: "ShopBot/1.0" }))).accepted).toBe(0);
+
+    // "Allowed domains" holds app ids for an app.
+    await body(await api(`/api/projects/${p.id}`, { method: "PATCH", token: a.token, body: JSON.stringify({ settings: { allowed_domains: ["com.example.shop"] } }) }));
+    const other = [ev("$pageview", sid, Date.now(), { url: "app://com.copycat.shop/Home" })];
+    expect((await body(await ingest(p.public_key, vid, other, { a: { ...app, id: "com.copycat.shop" } }))).accepted).toBe(0);
+    expect((await body(await ingest(p.public_key, vid, [appEv("$pageview", Date.now(), screen("Home"))], { a: app }))).accepted).toBe(1);
+
+    // Desktop and tablet apps, and opening from a launcher or the app's store page.
+    const one = async (aInfo: Record<string, unknown>, dInfo: Record<string, unknown>, r?: string) => {
+      const id = sidAt(Date.now());
+      await body(await ingest(p.public_key, crypto.randomUUID(), [ev("$pageview", id, Date.now(), { url: screen("Home"), r })], { a: { ...app, ...aInfo }, d: dInfo }));
+      return (await dayFile(a.token, p.id, dayOf(Date.now()))).sessions.find((s) => s.id === id)!;
+    };
+    expect(await one({ pl: "windows", fw: "electron" }, {})).toMatchObject({ os: "Windows", dv: "desktop", ch: "direct" });
+    expect(await one({ pl: "ios" }, { mdl: "iPad Pro 11-inch" }, "android-app://com.google.android.apps.nexuslauncher")).toMatchObject({ os: "iOS", dv: "tablet", ch: "direct", rf: "" });
+    expect(await one({}, { ff: "phone" }, "android-app://com.android.vending")).toMatchObject({ ch: "app_store", rf: "play.google.com" });
+    expect(await one({}, { ff: "phone" }, "android-app://com.google.android.gm")).toMatchObject({ ch: "email", rf: "gmail.com" });
   });
 
   it("reopens a saved session when a late event arrives", async () => {

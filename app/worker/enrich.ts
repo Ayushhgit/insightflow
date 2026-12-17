@@ -3,7 +3,7 @@
  * A small hand-written UA parser: it only needs the families the dashboard groups by.
  */
 import type { DeviceType } from "../shared/model";
-import { normalizePath } from "../shared/model";
+import { normalizePath, parseAppUrl } from "../shared/model";
 
 // Known crawlers and uptime monitors are dropped. Headless browsers are not: synthetic tests use them.
 export const BOT_RE = /bot\b|bot\/|crawler|spider|crawling|lighthouse|pingdom|uptimerobot|facebookexternalhit|slurp|headlesschrome\/[\d.]+ \(bot\)/i;
@@ -83,11 +83,39 @@ export function parseUA(ua: string): UAInfo {
 
 const SEARCH_ENGINES = ["google.", "bing.com", "duckduckgo.com", "yahoo.", "baidu.com", "yandex.", "ecosia.org", "search.brave.com", "naver.com", "seznam.cz", "qwant.com", "startpage.com"];
 const SOCIAL = ["facebook.com", "fb.com", "instagram.com", "t.co", "twitter.com", "x.com", "linkedin.com", "lnkd.in", "reddit.com", "youtube.com", "youtu.be", "pinterest.", "tiktok.com", "whatsapp.com", "telegram.org", "t.me", "threads.net", "bsky.app", "news.ycombinator.com", "quora.com", "discord.com"];
+const WEBMAIL = ["mail.google.com", "gmail.com", "outlook.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com", "mail.yahoo.com", "mail.proton.me"];
+const APP_STORES = ["play.google.com", "apps.apple.com", "itunes.apple.com"];
+/** Android package names seen in an app's referrer ("android-app://com.whatsapp"), as the site people know them by. */
+const REFERRER_APPS: Record<string, string> = {
+  "com.whatsapp": "whatsapp.com",
+  "com.whatsapp.w4b": "whatsapp.com",
+  "com.instagram.android": "instagram.com",
+  "com.facebook.katana": "facebook.com",
+  "com.facebook.lite": "facebook.com",
+  "com.facebook.orca": "facebook.com",
+  "com.twitter.android": "x.com",
+  "com.linkedin.android": "linkedin.com",
+  "com.reddit.frontpage": "reddit.com",
+  "org.telegram.messenger": "telegram.org",
+  "com.zhiliaoapp.musically": "tiktok.com",
+  "com.google.android.youtube": "youtube.com",
+  "com.discord": "discord.com",
+  "com.pinterest": "pinterest.com",
+  "com.google.android.googlequicksearchbox": "google.com",
+  "com.google.android.gm": "gmail.com",
+  "com.microsoft.office.outlook": "outlook.com",
+  "com.yahoo.mobile.client.android.mail": "mail.yahoo.com",
+  "com.android.vending": "play.google.com",
+};
+/** Home screens and system UI: opening an app from them is a direct visit. */
+const LAUNCHER_RE = /launcher|systemui|\.home$|^android$/i;
 const PAID_MEDIUMS = new Set(["cpc", "ppc", "paid", "paidsearch", "paid_search", "cpm", "display", "paid_social", "paidsocial", "cpv", "banner", "affiliate"]);
 const PAID_CLICK_IDS = ["gclid", "fbclid", "msclkid", "ttclid", "li_fat_id", "dclid", "wbraid", "gbraid"];
 
 export function domainOf(url: string | null | undefined): string {
   if (!url) return "";
+  const pkg = /^(?:android|ios)-app:\/\/([\w.-]+)/i.exec(url)?.[1].toLowerCase();
+  if (pkg) return LAUNCHER_RE.test(pkg) ? "" : (REFERRER_APPS[pkg] ?? pkg);
   try {
     const h = new URL(url).hostname.toLowerCase();
     return h.startsWith("www.") ? h.slice(4) : h;
@@ -107,12 +135,13 @@ export interface UrlInfo {
 
 export function parsePageUrl(url: string): UrlInfo {
   try {
-    const u = new URL(url);
-    const q = u.searchParams;
+    const app = parseAppUrl(url);
+    const u = app ? null : new URL(url);
+    const q = u ? u.searchParams : new URLSearchParams(url.split("#")[0].split("?")[1] ?? "");
     const g = (k: string) => (q.get(k) ?? "").slice(0, 200);
     return {
-      path: normalizePath(u.pathname || "/"),
-      host: u.hostname.toLowerCase().slice(0, 253),
+      path: app ? app.path : normalizePath(u!.pathname || "/"),
+      host: (app ? app.id : u!.hostname.toLowerCase()).slice(0, 253),
       utmSource: g("utm_source"),
       utmMedium: g("utm_medium").toLowerCase(),
       utmCampaign: g("utm_campaign"),
@@ -132,6 +161,8 @@ export function classifyChannel(referrerDomain: string, u: UrlInfo): string {
   const ref = referrerDomain;
   const page = u.host.startsWith("www.") ? u.host.slice(4) : u.host;
   if (!ref || ref === page || ref.endsWith("." + page)) return u.utmSource ? "referral" : "direct";
+  if (APP_STORES.includes(ref)) return "app_store";
+  if (WEBMAIL.includes(ref)) return "email";
   if (SEARCH_ENGINES.some((s) => ref.startsWith(s) || ("." + ref).includes("." + s))) return "organic_search";
   if (SOCIAL.some((s) => ref === s || ref.endsWith("." + s) || ref.startsWith(s))) return "social";
   return "referral";

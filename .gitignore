@@ -23,3 +23,4 @@ e2e/playwright-report/
 # Built from sdk/ (npm run build:sdk)
 app/public/tracker.js
 app/public/recorder.js
+e2e/apps/.state.json

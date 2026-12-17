@@ -5,10 +5,12 @@
 
 export type DeviceType = "desktop" | "tablet" | "mobile";
 export type Props = Record<string, unknown>;
+/** What a project tracks: a website (web tracker) or an app (app SDKs, docs/app-protocol.md). */
+export type ProjectKind = "web" | "app";
 
-/** One pageview inside a session. */
+/** One pageview (in an app: one screen view) inside a session. */
 export interface PageView {
-  /** Path, normalised (no trailing slash, max 1024 chars). */
+  /** Path, normalised (no trailing slash, max 1024 chars). App screens are "/" + the screen name. */
   p: string;
   /** Milliseconds from session start to this pageview. */
   t: number;
@@ -63,7 +65,10 @@ export interface SessionRecord {
   nw: 0 | 1;
   /** Visitor's first-seen time (epoch ms), reported by the tracker; used for retention cohorts. */
   fs: number;
-  /** Country (ISO-2), device, browser, OS, channel, referrer domain, UTM source/medium/campaign. "" when unknown. */
+  /**
+   * Country (ISO-2), device, browser (in an app: the app version), OS, channel, referrer domain, UTM
+   * source/medium/campaign. "" when unknown.
+   */
   co: string;
   dv: DeviceType;
   br: string;
@@ -93,6 +98,26 @@ export interface SessionRecord {
   gx?: VisitorGeo;
   /** Device details reported by the tracker, plus versions parsed from the user agent. */
   dx?: VisitorDevice;
+  /** Set on app sessions only. */
+  ax?: AppInfo;
+  /** App sessions: ms from process start to the first drawn screen (first cold start in the session). */
+  st?: number;
+}
+
+/** The app a session was recorded in. Keys match the upload's `a` object (docs/app-protocol.md). */
+export interface AppInfo {
+  /** Platform: android, ios, macos, windows, linux, tvos, web. */
+  pl: string;
+  /** Bundle id or package name. */
+  id?: string;
+  /** App version and build number. */
+  v?: string;
+  b?: string;
+  /** Framework (react-native, flutter, android, ios, electron...) and SDK version. */
+  fw?: string;
+  sdk?: string;
+  /** Installer package or store (com.android.vending, testflight...). */
+  in?: string;
 }
 
 /** IP-based location and network. City-level at best; coordinates are the city's, not the visitor's. */
@@ -114,7 +139,10 @@ export interface VisitorGeo {
   dc?: 1;
 }
 
-/** Device details. Keys match the tracker's DeviceInfo (sdk/src/device.ts); `ubv` / `uosv` come from the user agent. */
+/**
+ * Device details. Keys match the tracker's DeviceInfo (sdk/src/device.ts) and the app SDKs' `d` object
+ * (docs/app-protocol.md); `ubv` / `uosv` come from the user agent.
+ */
 export interface VisitorDevice {
   sc?: string;
   vp?: string;
@@ -142,6 +170,15 @@ export interface VisitorDevice {
   ck?: 0 | 1;
   ubv?: string;
   uosv?: string;
+  /** App SDKs only: manufacturer, Android API level, form factor, font scale, carrier, battery %, charging, emulator. */
+  mf?: string;
+  api?: number;
+  ff?: string;
+  fsz?: number;
+  car?: string;
+  bt?: number;
+  bc?: 1;
+  emu?: 1;
 }
 
 export const TIMELINE_CAP = 500;
@@ -288,8 +325,31 @@ export function normalizePath(path: string): string {
   return p.slice(0, 1024);
 }
 
+const APP_URL_RE = /^app:\/\/([^/?#]*)([^?#]*)/i;
+
+/** True for app-screen URLs ("app://com.example.shop/Cart"). */
+export function isAppUrl(url: string | null | undefined): boolean {
+  return !!url && APP_URL_RE.test(url);
+}
+
+/** Bundle id and readable screen path of an app URL: "app://com.example/Order%20details" → ["com.example", "/Order details"]. */
+export function parseAppUrl(url: string): { id: string; path: string } | null {
+  const m = APP_URL_RE.exec(url);
+  if (!m) return null;
+  let path = m[2] || "/";
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    /* keep it encoded */
+  }
+  return { id: m[1].toLowerCase(), path: normalizePath(path) };
+}
+
 export function pathOf(url: string | null | undefined): string {
   if (!url) return "/";
+  // Parsed by hand: browsers disagree about the path of non-http URLs.
+  const app = parseAppUrl(url);
+  if (app) return app.path;
   try {
     return normalizePath(new URL(url).pathname);
   } catch {

@@ -150,6 +150,7 @@ export interface ProjectRow {
   public_key: string;
   settings: string;
   created_at: string;
+  kind: string;
 }
 
 /** 404 (not 403) for non-members so other tenants' ids are not confirmed. */

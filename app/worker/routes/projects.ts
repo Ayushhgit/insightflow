@@ -1,4 +1,4 @@
-import type { ProjectSettings } from "../../shared/model";
+import type { ProjectKind, ProjectSettings } from "../../shared/model";
 import { currentUser, requireOrgRole, requireProject, type ProjectRow } from "../auth";
 import { HttpError, int, json, newId, noContent, nowIso, readJson, reqStr, str } from "../http";
 import { forgetProjectKey, parseSettings, projectStub } from "../projects-cache";
@@ -32,6 +32,16 @@ function cleanDomain(d: string): string {
   for (const p of ["https://", "http://"]) if (s.startsWith(p)) s = s.slice(p.length);
   return s.split("/")[0].slice(0, 253);
 }
+
+/** An app's bundle id or package name, kept in `domain`. */
+function cleanAppId(d: string): string {
+  const s = d.trim().toLowerCase();
+  if (s && !/^[a-z0-9][a-z0-9._-]{0,252}$/.test(s)) throw new HttpError(422, "domain: an app id looks like com.example.app");
+  return s;
+}
+
+const kindOf = (p: Pick<ProjectRow, "kind">): ProjectKind => (p.kind === "app" ? "app" : "web");
+const cleanAddress = (kind: ProjectKind, v: string) => (kind === "app" ? cleanAppId(v) : cleanDomain(v));
 
 function settingsPatch(raw: unknown, current: ProjectSettings): ProjectSettings {
   if (raw === undefined || raw === null) return current;
@@ -73,6 +83,7 @@ export function projectOut(p: ProjectRow, origin: string) {
     id: p.id,
     organization_id: p.organization_id,
     name: p.name,
+    kind: kindOf(p),
     domain: p.domain,
     public_key: p.public_key,
     created_at: p.created_at,
@@ -141,17 +152,20 @@ export function projectRoutes(r: Router) {
     const body = await readJson(req);
     const orgId = reqStr(body, "organization_id", 1, 64);
     await requireOrgRole(env, user.id, orgId, "admin");
+    const kind = str(body, "kind", { max: 10, optional: true }) ?? "web";
+    if (kind !== "web" && kind !== "app") throw new HttpError(422, "kind: must be web or app");
     const p: ProjectRow = {
       id: newId(),
       organization_id: orgId,
       name: reqStr(body, "name", 1, 200),
-      domain: cleanDomain(str(body, "domain", { max: 253, optional: true }) ?? ""),
+      domain: cleanAddress(kind, str(body, "domain", { max: 253, optional: true }) ?? ""),
       public_key: newPublicKey(),
       settings: JSON.stringify(parseSettings("{}")),
       created_at: nowIso(),
+      kind,
     };
-    await env.DB.prepare("INSERT INTO projects (id, organization_id, name, domain, public_key, settings, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .bind(p.id, p.organization_id, p.name, p.domain, p.public_key, p.settings, p.created_at)
+    await env.DB.prepare("INSERT INTO projects (id, organization_id, name, domain, public_key, settings, created_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(p.id, p.organization_id, p.name, p.domain, p.public_key, p.settings, p.created_at, p.kind)
       .run();
     await pushConfig(env, p);
     return json(projectOut(p, url.origin), 201);
@@ -169,7 +183,7 @@ export function projectRoutes(r: Router) {
     const name = str(body, "name", { min: 1, max: 200, optional: true });
     const domain = str(body, "domain", { max: 253, optional: true });
     if (name !== undefined) p.name = name;
-    if (domain !== undefined) p.domain = cleanDomain(domain);
+    if (domain !== undefined) p.domain = cleanAddress(kindOf(p), domain);
     p.settings = JSON.stringify(settingsPatch(body.settings, parseSettings(p.settings)));
     await env.DB.prepare("UPDATE projects SET name = ?, domain = ?, settings = ? WHERE id = ?").bind(p.name, p.domain, p.settings, p.id).run();
     forgetProjectKey(p.public_key);

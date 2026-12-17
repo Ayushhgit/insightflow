@@ -1,14 +1,16 @@
 /**
- * POST /i: the tracker upload endpoint.
+ * POST /i: the upload endpoint of the web tracker and the app SDKs.
  *
  * Body (text/plain, so browsers send it without a CORS preflight):
- *   line 1:  JSON  { k, v, fs?, t, tz?, rs?, e: [event, ...] }
+ *   line 1:  JSON  { k, v, fs?, t, tz?, a?, d?, rs?, e: [event, ...] }
  *   then:    replay frames for session `rs`, each [u32 index][u32 length][gzip bytes] (big-endian)
+ *
+ * `a` (app info) marks an upload from an app; see docs/app-protocol.md.
  *
  * The Worker validates and enriches; the project's Durable Object does the rest. The response carries the project's
  * tracker settings, so the tracker needs no separate config request.
  */
-import { DAY_MS, trackerConfig, type Props, type VisitorDevice, type VisitorGeo } from "../shared/model";
+import { DAY_MS, isAppUrl, trackerConfig, type AppInfo, type DeviceType, type Props, type VisitorDevice, type VisitorGeo } from "../shared/model";
 import { hostAllowed, isHostingNetwork, parsePageUrl, parseUA, trafficSource, type UAInfo } from "./enrich";
 import type { CleanEvent, IngestBatch } from "./do/types";
 import { projectByKey, projectStub } from "./projects-cache";
@@ -115,8 +117,47 @@ export function visitorGeo(req: Request, storeIp: boolean): VisitorGeo {
   });
 }
 
+/** App info of an upload from an app SDK; null for the web tracker. */
+export function appInfo(raw: unknown): AppInfo | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const a = raw as Record<string, unknown>;
+  const pl = str(a.pl, 20)?.toLowerCase();
+  if (!pl || !/^[a-z0-9_-]+$/.test(pl)) return null;
+  return drop<AppInfo>({
+    pl,
+    id: str(a.id, 253)?.toLowerCase(),
+    v: str(a.v, 60),
+    b: str(a.b, 60),
+    fw: str(a.fw, 40)?.toLowerCase(),
+    sdk: str(a.sdk, 40),
+    in: str(a.in, 120),
+  });
+}
+
+/** OS names as the dashboard groups them. */
+const PLATFORM_OS: Record<string, string> = {
+  android: "Android",
+  ios: "iOS",
+  macos: "Mac OS X",
+  windows: "Windows",
+  linux: "Linux",
+  tvos: "tvOS",
+};
+
+/** An app reports its platform itself: the user agent of its HTTP client says nothing useful. */
+export function appAgent(app: AppInfo, device: VisitorDevice | null, ua: UAInfo): IngestBatch["ua"] {
+  const ff = device?.ff;
+  let type: DeviceType;
+  if (ff === "phone") type = "mobile";
+  else if (ff === "tablet") type = "tablet";
+  else if (ff === "desktop" || ff === "tv") type = "desktop";
+  else if (app.pl === "android" || app.pl === "ios") type = /ipad|tablet/i.test(device?.mdl ?? "") ? "tablet" : "mobile";
+  else type = app.pl === "web" ? ua.device : "desktop";
+  return { browser: app.v ?? "", os: PLATFORM_OS[app.pl] ?? (app.pl === "web" ? ua.os : app.pl), device: type };
+}
+
 /** Device details from the tracker (untrusted: every field checked and capped), plus versions from the user agent. */
-export function visitorDevice(raw: unknown, ua: UAInfo): VisitorDevice | null {
+export function visitorDevice(raw: unknown, ua: UAInfo | null): VisitorDevice | null {
   const d = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const size = (v: unknown) => (typeof v === "string" && /^\d{1,5}x\d{1,5}$/.test(v) ? v : undefined);
   const out = drop<VisitorDevice>({
@@ -144,8 +185,16 @@ export function visitorDevice(raw: unknown, ua: UAInfo): VisitorDevice | null {
     bv: str(d.bv, 80),
     vn: numIn(d.vn, 1, 1_000_000),
     ck: d.ck === 0 || d.ck === 1 ? d.ck : undefined,
-    ubv: ua.browserVersion || undefined,
-    uosv: ua.osVersion || undefined,
+    ubv: ua?.browserVersion || undefined,
+    uosv: ua?.osVersion || undefined,
+    mf: str(d.mf, 60),
+    api: numIn(d.api, 1, 1000),
+    ff: typeof d.ff === "string" && /^(phone|tablet|desktop|tv)$/.test(d.ff) ? d.ff : undefined,
+    fsz: numIn(d.fsz, 0.1, 10),
+    car: str(d.car, 60),
+    bt: numIn(d.bt, 0, 100),
+    bc: d.bc === 1 ? 1 : undefined,
+    emu: d.emu === 1 ? 1 : undefined,
   });
   return Object.keys(out).length ? out : null;
 }
@@ -173,9 +222,11 @@ export async function handleIngest(req: Request, env: Env): Promise<Response> {
   const config = trackerConfig(settings);
 
   const ua = parseUA(req.headers.get("user-agent") ?? "");
-  const optedOut = settings.respect_dnt && (req.headers.get("dnt") === "1" || req.headers.get("sec-gpc") === "1");
+  const app = appInfo(head.a);
+  // Crawlers and Do Not Track are browser matters; an app's HTTP client may well be called "SomethingBot/1.0".
+  const skip = !app && (ua.bot || (settings.respect_dnt && (req.headers.get("dnt") === "1" || req.headers.get("sec-gpc") === "1")));
   const vid = typeof head.v === "string" && ID_RE.test(head.v) ? head.v : null;
-  if (ua.bot || optedOut || !vid) return reply({ ok: 1, accepted: 0, config });
+  if (skip || !vid) return reply({ ok: 1, accepted: 0, config });
 
   const now = Date.now();
   const sent = typeof head.t === "number" ? head.t : now;
@@ -190,7 +241,7 @@ export async function handleIngest(req: Request, env: Env): Promise<Response> {
     const sid = typeof e.s === "string" && ID_RE.test(e.s) ? e.s : null;
     const name = typeof e.n === "string" ? e.n.trim() : "";
     const url = typeof e.url === "string" ? e.url.slice(0, 4096) : "";
-    if (!uuid || !sid || !name || name.length > 200 || !/^https?:\/\//i.test(url)) continue;
+    if (!uuid || !sid || !name || name.length > 200 || !(/^https?:\/\//i.test(url) || (app && isAppUrl(url)))) continue;
     const u = parsePageUrl(url);
     if (!hostAllowed(u.host, settings.allowed_domains)) continue;
 
@@ -237,13 +288,15 @@ export async function handleIngest(req: Request, env: Env): Promise<Response> {
   if (!events.length && !replay) return reply({ ok: 1, accepted: 0, config });
 
   const fs = typeof head.fs === "number" && Number.isFinite(head.fs) ? head.fs + offset : null;
+  const device = visitorDevice(head.d, app && app.pl !== "web" ? null : ua);
   const batch: IngestBatch = {
     cfg: { projectId: project.id, settings, quota: project.quota },
     events,
-    ua: { browser: ua.browser, os: ua.os, device: ua.device },
+    ua: app ? appAgent(app, device, ua) : { browser: ua.browser, os: ua.os, device: ua.device },
     country: country(req, head.tz),
     geo: visitorGeo(req, settings.store_ip !== false),
-    device: visitorDevice(head.d, ua),
+    device,
+    app,
     firstSeen: fs !== null && fs > 1.5e12 && fs <= now + MAX_FUTURE_MS ? fs : null,
     replay,
   };

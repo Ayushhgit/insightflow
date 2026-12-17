@@ -82,6 +82,7 @@ export function newSession(ev: CleanEvent, batch: IngestBatch): OpenSessionState
     fm: [],
     gx: batch.geo && Object.keys(batch.geo).length ? { ...batch.geo } : undefined,
     dx: batch.device ? { ...batch.device } : undefined,
+    ax: batch.app ? { ...batch.app } : undefined,
     n: { ev: 0, clk: 0, rage: 0, dead: 0, err: 0, qb: 0 },
   };
   return { rec, last: Date.now(), log: [], pvIds: {}, seen: [], rpBytes: 0, forms: {} };
@@ -195,6 +196,11 @@ export function applyEvent(st: OpenSessionState, ev: CleanEvent, heat: HeatAcc, 
     case "$performance": {
       const pv = r.pv[idx];
       if (pv) pv.ld = [num(p.load_ms, 0, 1e7), num(p.dom_ready_ms, 0, 1e7), num(p.ttfb_ms, 0, 1e7)];
+      break;
+    }
+    case "$app_open": {
+      const ms = num(p.start_ms, 0, 600_000);
+      if (ms && r.st === undefined) r.st = Math.round(ms);
       break;
     }
     case "$quickback":
