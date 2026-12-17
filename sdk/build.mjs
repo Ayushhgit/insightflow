@@ -2,7 +2,15 @@ import { build } from "esbuild";
 import { gzipSync } from "node:zlib";
 import { copyFileSync, existsSync, readFileSync } from "node:fs";
 
-const common = { bundle: true, target: ["es2018"], sourcemap: true, legalComments: "none", logLevel: "warning" };
+const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+const common = {
+  bundle: true,
+  target: ["es2018"],
+  sourcemap: true,
+  legalComments: "none",
+  logLevel: "warning",
+  define: { __SDK_VERSION__: JSON.stringify(version) },
+};
 
 await Promise.all([
   // Script-tag tracker (small, no rrweb)
@@ -12,6 +20,9 @@ await Promise.all([
   // npm package
   build({ ...common, entryPoints: ["src/index.ts"], outfile: "dist/index.mjs", format: "esm", platform: "browser" }),
   build({ ...common, entryPoints: ["src/index.ts"], outfile: "dist/index.cjs", format: "cjs", platform: "browser" }),
+  // The recorder for apps that cannot load scripts from a server: import "@insightflow/tracker/recorder"
+  build({ ...common, entryPoints: ["src/recorder.ts"], outfile: "dist/recorder.mjs", format: "esm", platform: "browser" }),
+  build({ ...common, entryPoints: ["src/recorder.ts"], outfile: "dist/recorder.cjs", format: "cjs", platform: "browser" }),
 ]);
 
 for (const f of ["tracker.js", "recorder.js"]) {

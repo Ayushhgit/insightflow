@@ -1,0 +1,54 @@
+// Creates a runnable Corner Shop project from the current React Native or Expo template, with the SDK of this repository.
+// Usage: node examples/react-native/create.mjs bare|expo <folder> --key if_… --host https://… [--version 0.88.1]
+// Native folders and version numbers change with every React Native release, so the repository keeps only the app's code.
+import { execSync } from "node:child_process";
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const [kind, folder] = process.argv.slice(2);
+const arg = (name, dflt) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 ? process.argv[i + 1] : dflt;
+};
+if (!["bare", "expo"].includes(kind) || !folder) throw new Error("usage: create.mjs bare|expo <folder> --key if_… --host https://…");
+const here = path.dirname(fileURLToPath(import.meta.url));
+const sdk = path.resolve(here, "../../sdks/react-native");
+const target = path.resolve(folder);
+const run = (cmd, cwd = target) => execSync(cmd, { cwd, stdio: "inherit", env: { ...process.env, CI: "1" } });
+const edit = (file, ...changes) => {
+  let s = readFileSync(path.join(target, file), "utf8");
+  for (const [from, to] of changes) {
+    if (!from.test(s)) throw new Error(`${file}: nothing matches ${from}`);
+    s = s.replace(from, to);
+  }
+  writeFileSync(path.join(target, file), s);
+};
+if (existsSync(target)) throw new Error(`${target} exists already`);
+
+const tarball = path.join(sdk, execSync("npm pack --silent", { cwd: sdk }).toString().trim().split("\n").pop());
+const insightflow = JSON.stringify({ projectId: arg("key", process.env.IF_KEY), host: arg("host", process.env.IF_HOST) });
+
+if (kind === "bare") {
+  const version = arg("version", "latest");
+  run(`npx --yes @react-native-community/cli@latest init CornerShop --directory "${target}" --version ${version} --package-name dev.insightflow.cornershop --pm npm --skip-git-init --install-pods false`, process.cwd());
+  rmSync(path.join(target, "__tests__"), { recursive: true, force: true });
+  cpSync(path.join(here, "bare/App.tsx"), path.join(target, "App.tsx"));
+  run(`npm install --legacy-peer-deps --no-audit --no-fund "${tarball}" @react-navigation/native@7 @react-navigation/native-stack@7 react-native-screens react-native-safe-area-context react-native-svg @react-native-async-storage/async-storage@2`);
+  edit("android/app/build.gradle", [/versionCode \d+/, "versionCode 45"], [/versionName "[^"]*"/, 'versionName "1.2.3"']);
+  edit("android/app/src/main/AndroidManifest.xml", [/<application/, '<application android:usesCleartextTraffic="true"']);
+  if (arg("old-architecture", null)) edit("android/gradle.properties", [/newArchEnabled=true/, "newArchEnabled=false"]);
+} else {
+  run(`npx --yes create-expo-app@latest "${target}" --template blank-typescript --no-install`, process.cwd());
+  for (const f of ["App.tsx", "index.ts"]) rmSync(path.join(target, f), { force: true });
+  cpSync(path.join(here, "expo"), target, { recursive: true });
+  const p = JSON.parse(readFileSync(path.join(target, "package.json"), "utf8"));
+  writeFileSync(path.join(target, "package.json"), JSON.stringify({ ...p, main: "expo-router/entry" }, null, 2));
+  run("npm install --no-audit --no-fund");
+  run("npx expo install expo-router expo-linking expo-constants expo-device expo-application expo-battery expo-network expo-localization expo-status-bar expo-build-properties react-native-screens react-native-safe-area-context react-native-svg react-dom react-native-web @expo/metro-runtime @react-native-async-storage/async-storage");
+  run(`npm install --legacy-peer-deps --no-audit --no-fund "${tarball}"`);
+}
+cpSync(path.join(here, "shop.tsx"), path.join(target, "shop.tsx"));
+writeFileSync(path.join(target, "insightflow.json"), insightflow);
+rmSync(tarball, { force: true });
+console.log(`\nCorner Shop is ready in ${target}`);

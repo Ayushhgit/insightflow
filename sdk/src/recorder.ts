@@ -81,6 +81,8 @@ function start(o: StartOpts): void {
     maskTextSelector,
     // Passwords, payment, email/phone fields stay masked even when maskAllInputs is false.
     maskAllInputs: o.maskAllInputs,
+    href: o.href,
+    insideApp: o.insideApp,
   });
   // Periodic full snapshot keeps long sessions seekable without replaying everything from the start.
   const checkout = setInterval(() => rec?.snapshot(), CHECKOUT_MS);
@@ -93,14 +95,15 @@ function start(o: StartOpts): void {
   window.addEventListener("pagehide", onPageHide);
   // In-app navigation: once the new route has rendered, take a full snapshot tagged with its URL. Heatmaps use it as
   // the page picture, and the replay can seek to it.
-  let lastPath = location.pathname;
+  const address = o.href ?? (() => location.pathname);
+  let last = address();
   let routeTimer: ReturnType<typeof setTimeout> | null = null;
   const onRoute = () => {
     if (routeTimer) clearTimeout(routeTimer);
     routeTimer = setTimeout(() => {
       routeTimer = null;
-      if (location.pathname === lastPath) return;
-      lastPath = location.pathname;
+      if (address() === last) return;
+      last = address();
       rec?.snapshot();
     }, ROUTE_SNAPSHOT_MS);
   };

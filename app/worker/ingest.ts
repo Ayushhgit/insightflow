@@ -157,7 +157,7 @@ export function appAgent(app: AppInfo, device: VisitorDevice | null, ua: UAInfo)
 }
 
 /** Device details from the tracker (untrusted: every field checked and capped), plus versions from the user agent. */
-export function visitorDevice(raw: unknown, ua: UAInfo | null): VisitorDevice | null {
+export function visitorDevice(raw: unknown, ua: UAInfo): VisitorDevice | null {
   const d = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const size = (v: unknown) => (typeof v === "string" && /^\d{1,5}x\d{1,5}$/.test(v) ? v : undefined);
   const out = drop<VisitorDevice>({
@@ -185,8 +185,8 @@ export function visitorDevice(raw: unknown, ua: UAInfo | null): VisitorDevice | 
     bv: str(d.bv, 80),
     vn: numIn(d.vn, 1, 1_000_000),
     ck: d.ck === 0 || d.ck === 1 ? d.ck : undefined,
-    ubv: ua?.browserVersion || undefined,
-    uosv: ua?.osVersion || undefined,
+    ubv: ua.browserVersion || undefined,
+    uosv: ua.osVersion || undefined,
     mf: str(d.mf, 60),
     api: numIn(d.api, 1, 1000),
     ff: typeof d.ff === "string" && /^(phone|tablet|desktop|tv)$/.test(d.ff) ? d.ff : undefined,
@@ -288,7 +288,9 @@ export async function handleIngest(req: Request, env: Env): Promise<Response> {
   if (!events.length && !replay) return reply({ ok: 1, accepted: 0, config });
 
   const fs = typeof head.fs === "number" && Number.isFinite(head.fs) ? head.fs + offset : null;
-  const device = visitorDevice(head.d, app && app.pl !== "web" ? null : ua);
+  const device = visitorDevice(head.d, ua);
+  // An app built with web technology has a browser's user agent, but people don't think of it as a browser.
+  if (app && app.pl !== "web" && device) delete device.ubv;
   const batch: IngestBatch = {
     cfg: { projectId: project.id, settings, quota: project.quota },
     events,

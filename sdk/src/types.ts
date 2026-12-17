@@ -1,3 +1,5 @@
+import type { AppOptions } from "./page";
+
 export type Props = Record<string, unknown>;
 
 export interface InsightFlowOptions {
@@ -5,6 +7,11 @@ export interface InsightFlowOptions {
   projectId: string;
   /** API origin, e.g. https://api.example.com. Defaults to the origin the script was loaded from. */
   apiHost?: string;
+  /**
+   * Set this when the page is (part of) an app: Electron, Tauri, Capacitor, Cordova, a WebView. Pages are then reported as
+   * the app's screens, with its version. Local addresses such as file:// are recognised without it.
+   */
+  app?: AppOptions;
   capturePageViews?: boolean;
   captureClicks?: boolean;
   captureScrolls?: boolean;
@@ -107,6 +114,10 @@ export const MAX_SESSION_MS = 24 * 60 * 60 * 1000;
 /** Options the tracker passes to the lazily loaded replay recorder (recorder.js). */
 export interface RecorderStartOptions {
   getSession: () => { sessionId: string; visitorId: string };
+  /** Address of the current page, without parameters. */
+  href?: () => string;
+  /** The page belongs to an app, so its files cannot be loaded from elsewhere. */
+  insideApp?: boolean;
   /** Hands an encoded replay frame to the tracker's transport. `urgent`: send now (page hidden or unloading). */
   send: (sessionId: string, frame: Uint8Array, urgent: boolean) => void;
   maskAllInputs: boolean;

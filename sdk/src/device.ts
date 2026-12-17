@@ -44,6 +44,8 @@ export interface DeviceInfo {
   vn?: number;
   /** Cookies enabled. */
   ck?: 0 | 1;
+  /** In an app on a phone or tablet: which of the two. */
+  ff?: "phone" | "tablet";
 }
 
 interface UAData {

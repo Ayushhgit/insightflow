@@ -1,6 +1,6 @@
 {
   "name": "@insightflow/tracker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "InsightFlow website analytics tracker: pageviews, engagement, clicks, scroll, frustration signals, web vitals and session replay.",
   "license": "MIT",
   "homepage": "https://insightflow.psnlink.workers.dev",
@@ -30,6 +30,11 @@
       "types": "./dist/types/index.d.ts",
       "import": "./dist/index.mjs",
       "require": "./dist/index.cjs"
+    },
+    "./recorder": {
+      "types": "./dist/types/recorder.d.ts",
+      "import": "./dist/recorder.mjs",
+      "require": "./dist/recorder.cjs"
     }
   },
   "files": [
@@ -37,10 +42,17 @@
     "dist/index.mjs.map",
     "dist/index.cjs",
     "dist/index.cjs.map",
+    "dist/recorder.mjs",
+    "dist/recorder.mjs.map",
+    "dist/recorder.cjs",
+    "dist/recorder.cjs.map",
     "dist/types",
     "README.md"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/recorder.mjs",
+    "./dist/recorder.cjs"
+  ],
   "scripts": {
     "build": "node build.mjs && tsc -p tsconfig.json --emitDeclarationOnly && node fix-dts.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",

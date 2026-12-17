@@ -1,0 +1,56 @@
+{
+  "name": "@insightflow/react-native",
+  "version": "0.1.0",
+  "description": "InsightFlow analytics for React Native apps, with or without Expo: who opened your app, from where, for how long and what they did, with tap heatmaps and session replay. Pure JavaScript, no native code.",
+  "license": "MIT",
+  "homepage": "https://insightflow.psnlink.workers.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ayushhgit/insightflow.git",
+    "directory": "sdks/react-native"
+  },
+  "bugs": {
+    "url": "https://github.com/Ayushhgit/insightflow/issues"
+  },
+  "keywords": [
+    "react-native",
+    "expo",
+    "analytics",
+    "mobile-analytics",
+    "session-replay",
+    "heatmaps"
+  ],
+  "main": "dist/index",
+  "react-native": "dist/index",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2"
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "react-native": ">=0.70"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "jsdom": "^31.0.1",
+    "react": "^19.2.0",
+    "react-test-renderer": "^19.2.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

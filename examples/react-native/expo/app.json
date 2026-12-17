@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Corner Shop",
+    "slug": "corner-shop",
+    "scheme": "cornershop",
+    "version": "1.2.3",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": { "package": "dev.insightflow.cornershop", "versionCode": 45 },
+    "ios": { "bundleIdentifier": "dev.insightflow.cornershop", "buildNumber": "45", "supportsTablet": true },
+    "web": { "bundler": "metro", "output": "single" },
+    "plugins": ["expo-router", ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }]]
+  }
+}
