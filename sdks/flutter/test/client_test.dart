@@ -424,7 +424,7 @@ void main() {
   });
 
   scene('a visit has pictures of its screens', (it) async {
-    await it.launch(options: const InsightFlowOptions(debug: true));
+    await it.launch(options: const InsightFlowOptions());
     Future<void> develop() async {
       // The engine and the packing work outside of the test's own time.
       for (var i = 0; i < 60; i++) {
