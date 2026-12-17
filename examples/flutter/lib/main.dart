@@ -3,8 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'home_screen.dart';
 
-/// Run with `--dart-define=IF_KEY=…`, the project's key from the dashboard, and `--dart-define=IF_HOST=…`, the address of
-/// the server.
+/// Run with `--dart-define=IF_KEY=…`, the project's key (Settings → App in the dashboard), and
+/// `--dart-define=IF_HOST=…`, the address of the server.
 void main() => InsightFlow.runApp(
   const CornerShop(),
   projectId: const String.fromEnvironment('IF_KEY'),

@@ -4,7 +4,7 @@ import 'package:insightflow/insightflow.dart';
 
 void main() => InsightFlow.runApp(
   const MyApp(),
-  projectId: 'if_xxxxxxxxxxxxxxxxxxxxxxxx', // the project's key, from the dashboard
+  projectId: 'if_xxxxxxxxxxxxxxxxxxxxxxxx', // the project's key: Settings → App in the dashboard
   apiHost: 'https://YOUR_INSIGHTFLOW_HOST',
 );
 

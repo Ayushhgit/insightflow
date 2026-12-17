@@ -10,18 +10,7 @@ session replay. The data goes to your own [InsightFlow](https://github.com/Ayush
 
 ## Install
 
-```bash
-flutter pub add insightflow
-```
-
-or in `pubspec.yaml`:
-
-```yaml
-dependencies:
-  insightflow: ^0.1.0
-```
-
-or straight from the repository:
+In `pubspec.yaml`:
 
 ```yaml
 dependencies:
@@ -30,6 +19,8 @@ dependencies:
       url: https://github.com/Ayushhgit/insightflow.git
       path: sdks/flutter
 ```
+
+Then run `flutter pub get`. Once published on pub.dev, `insightflow: ^0.1.0` will do instead.
 
 Flutter 3.24 (August 2024) or newer.
 
@@ -40,7 +31,7 @@ import 'package:insightflow/insightflow.dart';
 
 void main() => InsightFlow.runApp(
   const MyApp(),
-  projectId: 'if_xxxxxxxxxxxxxxxxxxxxxxxx', // the project's key, from the dashboard
+  projectId: 'if_xxxxxxxxxxxxxxxxxxxxxxxx', // the project's key: Settings → App in the dashboard
   apiHost: 'https://YOUR_INSIGHTFLOW_HOST',
 );
 ```

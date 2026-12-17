@@ -22,8 +22,8 @@ import 'widgets/app.dart';
 abstract final class InsightFlow {
   /// Starts the SDK and runs [app], in place of Flutter's own `runApp`. Also catches errors that nobody else does.
   ///
-  /// [projectId] is the public key of the project from the dashboard, and [apiHost] the address of your InsightFlow
-  /// server.
+  /// [projectId] is the public key of the project, which the dashboard shows under Settings → App, and [apiHost] the
+  /// address of your InsightFlow server.
   static void runApp(
     Widget app, {
     required String projectId,
@@ -88,7 +88,8 @@ abstract final class InsightFlow {
   /// Forgets the person, after they signed out. What follows belongs to a new, anonymous visitor.
   static void reset() => Client.instance.reset();
 
-  /// Gives or withdraws consent. The choice is remembered. Withdrawing stops tracking and deletes what was not sent yet.
+  /// Gives or withdraws consent. The choice is remembered. Withdrawing stops tracking and deletes what was not sent
+  /// yet.
   static void setConsent(bool granted) => Client.instance.setConsent(granted);
 
   /// Sends what is waiting now instead of within 15 seconds.
