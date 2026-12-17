@@ -14,15 +14,16 @@ jobs:
       matrix:
         include:
           - { os: macos-15, ios: 18 }
+          - { os: macos-15, ios: 17, download: "17.5" }
           - { os: macos-26, ios: 26 }
           - { os: xcode-27, ios: 27 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - run: bash sdks/ios/spike/run.sh "$RUNNER_TEMP/probe" ${{ matrix.ios }}
+      - run: bash sdks/ios/spike/run.sh "$RUNNER_TEMP/probe" ${{ matrix.ios }} ${{ matrix.download }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: probe-${{ matrix.os }}
+          name: probe-ios-${{ matrix.ios }}
           path: ${{ runner.temp }}/probe

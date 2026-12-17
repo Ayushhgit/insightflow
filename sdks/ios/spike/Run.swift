@@ -11,71 +11,77 @@ final class Probe {
         let host = UIHostingController(rootView: ProductView())
         nav.pushViewController(host, animated: false)
         after(2) {
-            self.shoot("product")
-            log("--- views"); self.views(host.view, 0)
-            log("--- layers"); self.layers(host.view.layer, 0)
             log("ax elements=\(host.view.accessibilityElements?.count ?? -1)")
-            self.hitTests(host.view)
-            self.texts(host.view.layer)
-            self.reflect(host.view!, "hosting", limit: 60000)
+            self.lists(in: host.view)
         }
-        after(6) { self.nav.pushViewController(UIHostingController(rootView: ListScreen()), animated: false) }
-        after(8) {
-            log("--- list"); self.views(self.nav.topViewController!.view, 0)
-            self.texts(self.nav.topViewController!.view.layer)
+        after(5) { self.nav.pushViewController(UIHostingController(rootView: ListScreen()), animated: false) }
+        after(7) {
+            log("--- list screen")
+            self.hostings(self.nav.topViewController!.view).forEach { self.lists(in: $0) }
             log("done"); exit(0)
         }
     }
 
-    /// Every layer or view that may draw SwiftUI text, and where in it the text can be found.
-    func texts(_ l: CALayer) {
-        let owner: AnyObject = l.delegate is UIView ? l.delegate! as AnyObject : l
-        let name = "\(type(of: owner))"
-        if name.contains("Drawing") || name.contains("Graphics") || name.contains("Text") || name.contains("Image") {
-            shape(owner, name)
-            reflect(owner, name, limit: 6000)
-            if owner !== l { reflect(l, "layer of " + name, limit: 6000) }
-        }
-        l.sublayers?.forEach { texts($0) }
+    func hostings(_ v: UIView) -> [UIView] {
+        (NSStringFromClass(type(of: v)).contains("HostingView") ? [v] : []) + v.subviews.flatMap(hostings)
     }
 
-    var shaped = Set<String>()
-    func shape(_ root: Any, _ name: String) {
-        guard shaped.count < 4, shaped.insert(name).inserted else { return }
-        var lines = 0
-        func walk(_ v: Any, _ label: String, _ d: Int) {
-            guard d < 9, lines < 160 else { return }
-            lines += 1
-            let m = Mirror(reflecting: v)
-            let text = String(describing: v).prefix(60).replacingOccurrences(of: "\n", with: " ")
-            log("shape " + String(repeating: " ", count: d) + "\(label): \(String(describing: type(of: v)).prefix(90)) [\(m.displayStyle.map { "\($0)" } ?? "-")] \(text)")
-            var c: Mirror? = m
-            while let cur = c { for (i, child) in cur.children.prefix(14).enumerated() { walk(child.value, child.label ?? "[\(i)]", d + 1) }; c = cur.superclassMirror }
-        }
-        walk(root, name, 0)
-    }
-
-    func reflect(_ root: Any, _ label: String, limit: Int) {
-        let wanted = ["Add to cart", "Size guide", "In cart", "tap me", "Row number", "Gift wrap"]
-        var queue: [(Any, String, Int)] = [(root, label, 0)]
-        var next = 0, found = 0
-        var seen = Set<ObjectIdentifier>()
+    /// Breadth-first search for the display list, then everything in it.
+    func lists(in root: UIView) {
         let t = CACurrentMediaTime()
-        while next < queue.count, next < limit, found < 12 {
+        var queue: [(Any, String, Int)] = [(root, "view", 0)]
+        var next = 0
+        var seen = Set<ObjectIdentifier>()
+        var found = 0
+        while next < queue.count, next < 20000, found < 2 {
             let (value, path, depth) = queue[next]
             next += 1
             let mirror = Mirror(reflecting: value)
             if mirror.displayStyle == .class, !seen.insert(ObjectIdentifier(value as AnyObject)).inserted { continue }
-            if let s = value as? NSAttributedString { found += 1; log("FOUND attributed \(path) = \(s.string)"); continue }
-            if let s = value as? String { if wanted.contains(where: { s.contains($0) }) { found += 1; log("FOUND string \(path) = \(s)") }; continue }
-            guard depth < 22 else { continue }
+            if path.hasSuffix(".lastList") || (String(describing: type(of: value)) == "DisplayList" && depth > 0) {
+                found += 1
+                log("LIST at \(path) after \(next) nodes \((CACurrentMediaTime() - t) * 1000) ms")
+                let t2 = CACurrentMediaTime()
+                items(value, 0)
+                log("LIST walked in \((CACurrentMediaTime() - t2) * 1000) ms")
+                continue
+            }
+            guard depth < 9 else { continue }
             var m: Mirror? = mirror
             while let cur = m {
-                for (i, c) in cur.children.prefix(80).enumerated() { queue.append((c.value, path + "." + (c.label ?? "[\(i)]"), depth + 1)) }
+                for (i, c) in cur.children.prefix(60).enumerated() { queue.append((c.value, path + "." + (c.label ?? "[\(i)]"), depth + 1)) }
                 m = cur.superclassMirror
             }
         }
-        log("reflect \(label) visited=\(next) found=\(found) \((CACurrentMediaTime() - t) * 1000) ms")
+        log("lists in \(type(of: root)) visited=\(next) found=\(found)")
+    }
+
+    func items(_ list: Any, _ d: Int) {
+        guard d < 14, let items = Mirror(reflecting: list).children.first(where: { $0.label == "items" })?.value else { return log("no items in \(type(of: list))") }
+        for item in Mirror(reflecting: items).children.prefix(30) {
+            var frame = "", value: Any?
+            for c in Mirror(reflecting: item.value).children {
+                if c.label == "frame" { frame = "\(c.value)" }
+                if c.label == "value" { value = c.value }
+            }
+            let pad = String(repeating: "  ", count: d)
+            guard let value = value, let v = Mirror(reflecting: value).children.first else { log("\(pad)item \(frame) \(value.map { "\($0)" } ?? "?")"); continue }
+            log("\(pad)item \(frame) \(v.label ?? "?")")
+            if v.label == "effect" {
+                for c in Mirror(reflecting: v.value).children {
+                    if "\(type(of: c.value))" == "DisplayList" { self.items(c.value, d + 1) } else { log("\(pad)  effect \(c.label ?? "?") \(String(describing: c.value).prefix(160))") }
+                }
+            } else { shape(v.value, d + 1, v.label ?? "?", 0) }
+        }
+    }
+
+    func shape(_ v: Any, _ d: Int, _ label: String, _ depth: Int) {
+        let m = Mirror(reflecting: v)
+        let text = String(describing: v).prefix(110).replacingOccurrences(of: "\n", with: " ")
+        log(String(repeating: "  ", count: d + depth) + "| \(label): \(String(describing: type(of: v)).prefix(70)) [\(m.displayStyle.map { "\($0)" } ?? "-")] \(text)")
+        guard depth < 8, label != "seed", label != "environment" else { return }
+        var c: Mirror? = m
+        while let cur = c { for (i, child) in cur.children.prefix(10).enumerated() { shape(child.value, d, child.label ?? "[\(i)]", depth + 1) }; c = cur.superclassMirror }
     }
 
     func after(_ s: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: f) }

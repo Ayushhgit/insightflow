@@ -12,8 +12,15 @@ SDK=(xcrun -sdk iphonesimulator)
 "${SDK[@]}" clang -c -O1 -fobjc-arc -target arm64-apple-ios15.0-simulator probe.c -o build/probe.o
 "${SDK[@]}" swiftc -parse-as-library -O -target arm64-apple-ios15.0-simulator -module-name Probe -import-objc-header probe.h Probe.swift Run.swift build/probe.o -o build/Probe.app/Probe
 cp Info.plist build/Probe.app/
-RUNTIME=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["isAvailable"] and x["identifier"].split(".")[-1].startswith("iOS-"+sys.argv[1]+"-")]; r.sort(key=lambda x:[int(n) for n in x["version"].split(".")]); print(r[-1]["identifier"])' "$2")
-TYPE=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r={x["identifier"]:x for x in json.load(sys.stdin)["runtimes"]}[sys.argv[1]]; print([d["identifier"] for d in r["supportedDeviceTypes"] if "iPhone-1" in d["identifier"]][-1])' "$RUNTIME")
+if [ -n "${3:-}" ]; then xcodebuild -downloadPlatform iOS -buildVersion "$3" 2>&1 | tail -3; xcrun simctl list runtimes; fi
+read -r RUNTIME TYPE < <(xcrun simctl list runtimes -j | python3 -c '
+import json, sys
+best = None
+for r in json.load(sys.stdin)["runtimes"]:
+    if not r["isAvailable"] or ".iOS-%s-" % sys.argv[1] not in r["identifier"]: continue
+    types = [t["identifier"] for t in r["supportedDeviceTypes"] if t["name"] in ("iPhone 17", "iPhone 16", "iPhone 15")]
+    if types: best = max(best or (), (tuple(int(n) for n in r["version"].split(".")), r["identifier"], types[-1]))
+print(best[1], best[2])' "$2")
 echo "runtime $RUNTIME type $TYPE" | tee -a "$OUT/xcode.txt"
 ID=$(xcrun simctl create probe "$TYPE" "$RUNTIME")
 xcrun simctl boot "$ID"
