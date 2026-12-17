@@ -55,6 +55,14 @@ final class TrackerTests: XCTestCase {
         XCTAssertEqual(tracker.memory.visitor.visits, 1)
     }
 
+    func testStartTimeCanBeTurnedOff() {
+        let options = InsightFlowOptions()
+        options.capturePerformance = false
+        tracker.settings = Settings(options: options, project: ProjectSettings())
+        open(at: 0)
+        XCTAssertNil(events[0].properties["start_ms"])
+    }
+
     func testTimeInTheBackgroundDoesNotCount() {
         open(at: 0)
         tracker.tick(at: .at(15))

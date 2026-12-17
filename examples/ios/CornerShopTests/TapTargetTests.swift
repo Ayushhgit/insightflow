@@ -147,7 +147,6 @@ final class TapTargetTests: WindowTestCase {
     // MARK: SwiftUI
 
     private struct Shop: View {
-        @State private var gift = true
         @State private var coupon = "SECRET123"
 
         var body: some View {

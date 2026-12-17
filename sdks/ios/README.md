@@ -11,14 +11,14 @@ small library without dependencies, and it talks to your own InsightFlow server 
 In Xcode, choose **File → Add Package Dependencies…**, paste this address and pick the branch `main`:
 
 ```
-https://github.com/Ayushhgit/insightflow.git
+https://github.com/Ayushhgit/insightflow
 ```
 
 In a `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Ayushhgit/insightflow.git", branch: "main"),
+    .package(url: "https://github.com/Ayushhgit/insightflow", branch: "main"),
 ],
 targets: [
     .target(name: "Shop", dependencies: [.product(name: "InsightFlow", package: "insightflow")]),
@@ -33,7 +33,7 @@ pod 'InsightFlow', :git => 'https://github.com/Ayushhgit/insightflow.git', :bran
 
 ### Start it
 
-Start the SDK as early as possible. The key and the address are in the dashboard under **Settings → Tracking**.
+Start the SDK as early as possible. The key and the address are in the dashboard under **Settings → App**.
 
 SwiftUI:
 

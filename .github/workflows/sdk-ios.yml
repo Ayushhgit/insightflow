@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [xcode-27]
+        os: [macos-15, macos-26, xcode-27]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -60,7 +60,11 @@ jobs:
         run: bash examples/ios/test.sh CornerShopTests
       - name: Other kinds of apps
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: bash examples/ios/test.sh CornerShopUITests/SmallShopTests
+        run: |
+          for shop in SwiftUIShop ObjectiveCShop; do
+            xcrun simctl install "$SIMULATOR" "$RUNNER_TEMP/ios/derived/Build/Products/Debug-iphonesimulator/$shop.app"
+          done
+          bash examples/ios/test.sh CornerShopUITests/SmallShopTests
       - name: Crashes, links and a server in trouble
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash examples/ios/test.sh CornerShopUITests/DeliveryTests

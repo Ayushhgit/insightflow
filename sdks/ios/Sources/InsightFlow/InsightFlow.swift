@@ -15,7 +15,7 @@ public final class InsightFlow: NSObject {
     /// `init()` of a SwiftUI `App`.
     ///
     /// - Parameters:
-    ///   - projectId: the public key of the project, from Settings → Tracking in the dashboard.
+    ///   - projectId: the public key of the project, from Settings → App in the dashboard.
     ///   - apiHost: the address of your InsightFlow server.
     @objc public static func start(projectId: String, apiHost: String, options: InsightFlowOptions? = nil) {
         Client.shared.start(projectId: projectId, apiHost: apiHost, options: options ?? InsightFlowOptions())
