@@ -31,11 +31,13 @@ export interface InsightFlowOptions {
   /** Your own names for screens; return null to skip one. `path` is the default name. */
   screenName?: (route: { name: string; path: string; params?: Props }) => string | null | undefined;
   /** Track taps, with the label of what was tapped (default true). */
-  captureTaps?: boolean;
+  captureClicks?: boolean;
   /** Track uncaught JavaScript errors (default true). */
   captureErrors?: boolean;
   /** Record what screens look like, for heatmaps and replay (default true). Typed text is never recorded. */
-  captureReplay?: boolean;
+  captureSessions?: boolean;
+  /** Measure how long the app takes to open (default true). */
+  capturePerformance?: boolean;
   /** Hide all text in pictures and tap labels (default false). */
   maskAllText?: boolean;
   /** Show typed text as dots in pictures (default true). Passwords, e-mail and phone fields are always hidden. */
@@ -81,10 +83,10 @@ export interface ResolvedConfig {
 
 export function resolveConfig(o: InsightFlowOptions, r: RemoteConfig): ResolvedConfig {
   return {
-    taps: o.captureTaps !== false && r.capture_clicks !== false,
+    taps: o.captureClicks !== false && r.capture_clicks !== false,
     errors: o.captureErrors !== false && r.capture_errors !== false,
-    startTime: r.capture_performance !== false,
-    replay: o.captureReplay !== false && r.replay_enabled !== false,
+    startTime: o.capturePerformance !== false && r.capture_performance !== false,
+    replay: o.captureSessions !== false && r.replay_enabled !== false,
     replaySampleRate: r.replay_sample_rate ?? 1,
     sampleRate: Math.min(o.sampleRate ?? 1, r.sample_rate ?? 1),
     maskAllInputs: o.maskAllInputs !== false || r.mask_all_inputs === true,

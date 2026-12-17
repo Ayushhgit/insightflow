@@ -155,7 +155,7 @@ export const FRAMEWORKS: Framework[] = [
     name: "Native iOS, Swift or Objective-C, UIKit or SwiftUI",
     signs: "an .xcodeproj or .xcworkspace with Swift or Objective-C code",
     guide: `${REPO}/tree/main/sdks/ios#readme`,
-    mask: "set insightFlowMasked = true on the view in UIKit, or add .insightFlowMasked() in SwiftUI",
+    mask: "add .insightFlowMask() to it in SwiftUI, or set insightFlowMasked = true on the view in UIKit",
     steps: (p) => [
       {
         title: "Add the package",

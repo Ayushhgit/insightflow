@@ -38,6 +38,7 @@ jobs:
           - { name: React Navigation, id: bare, kind: bare, args: "", screens: "Home,Product,Cart" }
           - { name: Expo Router, id: expo, kind: expo, args: "", screens: "/,/product/[id],/cart" }
           - { name: React Native 0.81 old architecture, id: old, kind: bare, args: "--version 0.81.5 --old-architecture yes", screens: "Home,Product,Cart" }
+          - { name: React Native 0.73 with React Navigation 6, id: older, kind: bare, args: "--version 0.73.11", screens: "Home,Product,Cart" }
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/server
