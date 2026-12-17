@@ -1,7 +1,7 @@
 # Installing InsightFlow
 
 The dashboard shows the steps for your project with its key filled in, when you create the project and later under
-**Settings → Website** or **Settings → App**. It also writes a prompt that lets a coding agent do the installation.
+**Settings → Site** or **Settings → App**. It also writes a prompt that lets a coding agent do the installation.
 
 | You have | Use |
 |---|---|
