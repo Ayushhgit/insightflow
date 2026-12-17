@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Keys for View.setTag(). -->
+    <item name="insightflow_privacy" type="id" />
+    <item name="insightflow_window" type="id" />
+</resources>
