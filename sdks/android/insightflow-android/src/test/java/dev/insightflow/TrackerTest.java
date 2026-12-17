@@ -49,16 +49,16 @@ public class TrackerTest {
 
   private List<String> names() {
     List<String> names = new ArrayList<>();
-    for (Event event : sent) names.add(json(event).getString("n"));
+    for (Event event : sent) names.add(json(event).optString("n"));
     return names;
   }
 
   private static JSONObject json(Event event) {
-    return new JSONObject(event.json);
+    return Json.parse(event.json);
   }
 
   private JSONObject last(String name) {
-    for (int i = sent.size() - 1; i >= 0; i--) if (json(sent.get(i)).getString("n").equals(name)) return json(sent.get(i));
+    for (int i = sent.size() - 1; i >= 0; i--) if (json(sent.get(i)).optString("n").equals(name)) return json(sent.get(i));
     throw new AssertionError(name + " is not in " + names());
   }
 
@@ -81,27 +81,27 @@ public class TrackerTest {
   public void aVisitBeginsWithTheOpeningAndTheScreen() {
     openWith("Product details");
     assertEquals(Arrays.asList("$app_open", "$pageview"), names());
-    JSONObject open = last("$app_open").getJSONObject("pr");
-    assertTrue(open.getBoolean("cold"));
-    assertEquals(420, open.getInt("start_ms"));
+    JSONObject open = last("$app_open").optJSONObject("pr");
+    assertTrue(open.optBoolean("cold"));
+    assertEquals(420, open.optInt("start_ms"));
     JSONObject view = last("$pageview");
-    assertEquals("app://com.example.shop/Product%20details", view.getString("url"));
-    assertEquals(1, view.getInt("nv"));
-    assertEquals(412, view.getInt("dw"));
-    assertEquals(915, view.getInt("dh"));
-    assertTrue(view.getString("s").matches(Long.toString(START, 36) + "-[0-9a-f]{12}"));
+    assertEquals("app://com.example.shop/Product%20details", view.optString("url"));
+    assertEquals(1, view.optInt("nv"));
+    assertEquals(412, view.optInt("dw"));
+    assertEquals(915, view.optInt("dh"));
+    assertTrue(view.optString("s").matches(Long.toString(START, 36) + "-[0-9a-f]{12}"));
   }
 
   @Test
   public void aLinkFillsTheTrafficSource() {
     tracker.open(at(0), true, 0, new Arrival("https://shop.example/sale", "android-app://com.whatsapp", "utm_source=mail"));
     tracker.screen(at(10), "Home", null);
-    assertEquals("https://shop.example/sale", last("$app_open").getJSONObject("pr").getString("link"));
-    assertFalse(last("$app_open").getJSONObject("pr").has("start_ms"));
-    assertEquals("app://com.example.shop/Home?utm_source=mail", last("$pageview").getString("url"));
-    assertEquals("android-app://com.whatsapp", last("$pageview").getString("r"));
+    assertEquals("https://shop.example/sale", last("$app_open").optJSONObject("pr").optString("link"));
+    assertFalse(last("$app_open").optJSONObject("pr").has("start_ms"));
+    assertEquals("app://com.example.shop/Home?utm_source=mail", last("$pageview").optString("url"));
+    assertEquals("android-app://com.whatsapp", last("$pageview").optString("r"));
     tracker.screen(at(500), "Sale", null);
-    assertEquals("app://com.example.shop/Sale", last("$pageview").getString("url"));
+    assertEquals("app://com.example.shop/Sale", last("$pageview").optString("url"));
     assertFalse(last("$pageview").has("r"));
   }
 
@@ -112,11 +112,11 @@ public class TrackerTest {
     tracker.screen(at(3010), "Cart", null);
     assertEquals(Arrays.asList("$app_open", "$pageview", "$engagement", "$pageleave", "$pageview"), names());
     JSONObject leave = last("$pageleave");
-    assertEquals("app://com.example.shop/Home", leave.getString("url"));
-    assertEquals(2000, leave.getJSONObject("pr").getInt("engaged_ms"));
-    assertEquals(3000, leave.getJSONObject("pr").getInt("total_engaged_ms"));
-    assertEquals(3000, leave.getJSONObject("pr").getInt("duration_ms"));
-    assertNotEquals(leave.getString("p"), last("$pageview").getString("p"));
+    assertEquals("app://com.example.shop/Home", leave.optString("url"));
+    assertEquals(2000, leave.optJSONObject("pr").optInt("engaged_ms"));
+    assertEquals(3000, leave.optJSONObject("pr").optInt("total_engaged_ms"));
+    assertEquals(3000, leave.optJSONObject("pr").optInt("duration_ms"));
+    assertNotEquals(leave.optString("p"), last("$pageview").optString("p"));
   }
 
   @Test
@@ -125,8 +125,8 @@ public class TrackerTest {
     tracker.screen(at(2000), "Home", null);
     tracker.screen(at(3000), "Home", new JSONObject());
     assertEquals(Arrays.asList("$app_open", "$pageview"), names());
-    tracker.screen(at(4000), "Home", new JSONObject().put("tab", "new"));
-    assertEquals("new", last("$pageview").getJSONObject("pr").getString("tab"));
+    tracker.screen(at(4000), "Home", Json.of("tab", "new"));
+    assertEquals("new", last("$pageview").optJSONObject("pr").optString("tab"));
   }
 
   @Test
@@ -137,7 +137,7 @@ public class TrackerTest {
     tracker.open(at(11_000), false, 0, Arrival.NONE);
     tracker.screen(at(11_050), "Home", null);
     assertEquals("coming back is not another view", 1, names().lastIndexOf("$pageview"));
-    assertFalse(last("$app_open").getJSONObject("pr").getBoolean("cold"));
+    assertEquals(false, last("$app_open").optJSONObject("pr").opt("cold"));
     tracker.background(at(13_000));
     assertEquals(7000, engaged());
     assertEquals(1, sessions());
@@ -151,7 +151,7 @@ public class TrackerTest {
     tracker.screen(at(31 * MINUTE + 20), "Cart", null);
     assertEquals(2, sessions());
     assertEquals(Arrays.asList("$app_open", "$pageview"), names().subList(4, 6));
-    assertEquals("app://com.example.shop/Cart", last("$pageview").getString("url"));
+    assertEquals("app://com.example.shop/Cart", last("$pageview").optString("url"));
     assertFalse("only the first visit is new", last("$pageview").has("nv"));
     assertEquals(2, state.visits);
   }
@@ -174,8 +174,8 @@ public class TrackerTest {
     sent.clear();
     tracker.engage(at(day + 15_000));
     assertEquals(Arrays.asList("$app_open", "$pageview"), names().subList(0, 2));
-    assertFalse(last("$app_open").getJSONObject("pr").getBoolean("cold"));
-    assertEquals("app://com.example.shop/Radio", last("$pageview").getString("url"));
+    assertEquals(false, last("$app_open").optJSONObject("pr").opt("cold"));
+    assertEquals("app://com.example.shop/Radio", last("$pageview").optString("url"));
   }
 
   @Test
@@ -196,7 +196,7 @@ public class TrackerTest {
     tracker.screen(at(10 * MINUTE + 5), "Home", null);
     assertEquals(visitor, state.visitor);
     assertEquals(1, sessions());
-    assertEquals("user-42", last("$pageview").getString("i"));
+    assertEquals("user-42", last("$pageview").optString("i"));
     assertEquals(Arrays.asList("$app_open", "$pageview", "$identify", "$app_open", "$pageview"), names());
   }
 
@@ -211,14 +211,14 @@ public class TrackerTest {
     assertEquals(visitor, sent.get(0).visitor);
     assertNotEquals(visitor, sent.get(1).visitor);
     assertNotEquals(sent.get(0).session, sent.get(1).session);
-    assertEquals("app://com.example.shop/Account", last("$pageview").getString("url"));
+    assertEquals("app://com.example.shop/Account", last("$pageview").optString("url"));
     assertFalse(last("$pageview").has("i"));
   }
 
   @Test
   public void callsWhileTheAppStartsDoNotSplitTheVisit() {
     tracker.reset(at(0));
-    tracker.identify(at(5), "user-42", new JSONObject().put("plan", "pro"));
+    tracker.identify(at(5), "user-42", Json.of("plan", "pro"));
     tracker.track(at(10), "config_loaded", null);
     assertEquals("nothing before the opening", 0, sent.size());
     tracker.open(at(100), true, 420, Arrival.NONE);
@@ -226,8 +226,8 @@ public class TrackerTest {
     tracker.screen(at(200), "Home", null);
     assertEquals(Arrays.asList("$app_open", "$pageview", "$identify", "config_loaded", "first_frame"), names());
     assertEquals(1, sessions());
-    assertEquals("pro", last("$identify").getJSONObject("pr").getString("plan"));
-    assertTrue("not before its screen", last("config_loaded").getLong("t") >= last("$pageview").getLong("t"));
+    assertEquals("pro", last("$identify").optJSONObject("pr").optString("plan"));
+    assertTrue("not before its screen", last("config_loaded").optLong("t") >= last("$pageview").optLong("t"));
   }
 
   @Test
@@ -246,7 +246,7 @@ public class TrackerTest {
     tracker.track(at(1000), "product_viewed", null);
     tracker.screen(at(1100), "Product", null);
     assertEquals(Arrays.asList("$pageleave", "$pageview", "product_viewed"), names().subList(2, 5));
-    assertEquals(last("$pageview").getString("p"), last("product_viewed").getString("p"));
+    assertEquals(last("$pageview").optString("p"), last("product_viewed").optString("p"));
   }
 
   @Test
@@ -254,7 +254,7 @@ public class TrackerTest {
     tracker.track(at(0), "sync_finished", null);
     tracker.release(null);
     assertEquals(Collections.singletonList("sync_finished"), names());
-    assertEquals("app://com.example.shop/", last("sync_finished").getString("url"));
+    assertEquals("app://com.example.shop/", last("sync_finished").optString("url"));
   }
 
   @Test
@@ -269,9 +269,9 @@ public class TrackerTest {
   public void aCrashBelongsToTheScreenItHappenedOn() {
     openWith("Cart");
     tracker.lastWords(at(1010));
-    Event crash = tracker.crash(at(1010), new JSONObject().put("message", "boom"));
+    Event crash = tracker.crash(at(1010), Json.of("message", "boom"));
     assertEquals(sent.get(0).session, crash.session);
-    assertEquals("app://com.example.shop/Cart", json(crash).getString("url"));
+    assertEquals("app://com.example.shop/Cart", json(crash).optString("url"));
     assertEquals(1000, engaged());
   }
 
@@ -298,30 +298,30 @@ public class TrackerTest {
     tracker.settleTaps(at(2800));
     assertEquals(4, names().indexOf("$rageclick") - names().indexOf("$click"));
     assertEquals(names().indexOf("$rageclick"), names().lastIndexOf("$rageclick"));
-    JSONObject rage = last("$rageclick").getJSONObject("pr");
-    assertEquals(4, rage.getInt("clicks"));
-    assertEquals("Size guide", rage.getString("text"));
-    assertEquals(at(1600).wall, last("$rageclick").getLong("t"));
+    JSONObject rage = last("$rageclick").optJSONObject("pr");
+    assertEquals(4, rage.optInt("clicks"));
+    assertEquals("Size guide", rage.optString("text"));
+    assertEquals(at(1600).wall, last("$rageclick").optLong("t"));
   }
 
   @Test
   public void aTapSaysWhatWasTapped() {
     openWith("Product");
     tracker.tap(at(1000), tap("Add to cart"), false);
-    JSONObject props = last("$click").getJSONObject("pr");
-    assertEquals("Button \"Add to cart\"", props.getString("selector"));
-    assertEquals("Add to cart", props.getString("text"));
-    assertEquals("Button", props.getString("tag"));
-    assertEquals(206, props.getInt("x"));
-    assertEquals(0.25, props.getDouble("ey"), 0.0001);
+    JSONObject props = last("$click").optJSONObject("pr");
+    assertEquals("Button \"Add to cart\"", props.optString("selector"));
+    assertEquals("Add to cart", props.optString("text"));
+    assertEquals("Button", props.optString("tag"));
+    assertEquals(206, props.optInt("x"));
+    assertEquals(0.25, props.optDouble("ey"), 0.0001);
   }
 
   @Test
   public void withMaskedTextATapHasNoLabelAnywhere() {
     openWith("Product");
     tracker.tap(at(1000), tap("Add to cart"), true);
-    assertNull(last("$click").getJSONObject("pr").opt("text"));
+    assertNull(last("$click").optJSONObject("pr").opt("text"));
     assertFalse(last("$click").toString().contains("Add to cart"));
-    assertEquals("#toolbar Button", last("$click").getJSONObject("pr").getString("selector"));
+    assertEquals("#toolbar Button", last("$click").optJSONObject("pr").optString("selector"));
   }
 }

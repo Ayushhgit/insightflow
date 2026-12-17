@@ -7,7 +7,6 @@ import static org.junit.Assert.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -40,7 +39,7 @@ public class RecordingTest {
     recording = new Recording(state, store);
   }
 
-  private static JSONArray events(byte[] frame) throws IOException {
+  private static JSONArray events(byte[] frame) throws Exception {
     ByteArrayOutputStream text = new ByteArrayOutputStream();
     try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(frame, 8, frame.length - 8))) {
       for (int b; (b = in.read()) >= 0; ) text.write(b);
@@ -48,34 +47,34 @@ public class RecordingTest {
     return new JSONArray(new String(text.toByteArray(), Disk.UTF8));
   }
 
-  private List<JSONObject> recorded() throws IOException {
+  private List<JSONObject> recorded() throws Exception {
     List<JSONObject> all = new ArrayList<>();
     for (FrameStore.Frame frame : store.batch(state.session, 1000, Long.MAX_VALUE)) {
       JSONArray events = events(Disk.read(frame.file));
-      for (int i = 0; i < events.length(); i++) all.add(events.getJSONObject(i));
+      for (int i = 0; i < events.length(); i++) all.add(events.optJSONObject(i));
     }
     return all;
   }
 
   private static List<Integer> types(List<JSONObject> events) {
     List<Integer> types = new ArrayList<>();
-    for (JSONObject event : events) types.add(event.getInt("type"));
+    for (JSONObject event : events) types.add(event.optInt("type"));
     return types;
   }
 
   @Test
-  public void aFrameIsItsNumberItsLengthAndGzippedJson() throws IOException {
+  public void aFrameIsItsNumberItsLengthAndGzippedJson() throws Exception {
     byte[] frame = FrameStore.encode(258, "[{\"type\":1}]");
     ByteBuffer numbers = ByteBuffer.wrap(frame);
     assertEquals(258, numbers.getInt());
     assertEquals(frame.length - 8, numbers.getInt());
-    assertEquals(1, events(frame).getJSONObject(0).getInt("type"));
+    assertEquals(1, events(frame).optJSONObject(0).optInt("type"));
     assertTrue(FrameStore.isWhole(frame));
     assertFalse(FrameStore.isWhole(Arrays.copyOf(frame, frame.length - 1)));
   }
 
   @Test
-  public void aScreenBeginsWithASnapshotAndGoesOnWithChanges() throws IOException {
+  public void aScreenBeginsWithASnapshotAndGoesOnWithChanges() throws Exception {
     recording.picture(NOW + 400, CART, 412, 915, IMAGE);
     recording.tap(NOW + 600, 206, 640);
     recording.picture(NOW + 900, CART, 412, 915, IMAGE + "BB");
@@ -84,23 +83,23 @@ public class RecordingTest {
     List<JSONObject> events = recorded();
     assertEquals(Arrays.asList(1, 2, 5, 3, 4, 1, 2), types(events));
 
-    JSONObject meta = events.get(0).getJSONObject("data");
-    assertEquals(CART, meta.getString("href"));
-    assertEquals(412, meta.getInt("width"));
-    JSONObject html = events.get(1).getJSONObject("data").getJSONObject("node").getJSONArray("c").getJSONObject(0);
-    JSONObject image = html.getJSONArray("c").getJSONObject(1).getJSONArray("c").getJSONObject(0);
-    assertEquals(5, image.getInt("id"));
-    assertEquals(IMAGE, image.getJSONObject("a").getString("src"));
-    assertEquals("display:block;width:412px;height:915px", image.getJSONObject("a").getString("style"));
-    JSONObject change = events.get(3).getJSONObject("data").getJSONArray("at").getJSONObject(0);
-    assertEquals(5, change.getInt("id"));
-    assertEquals("src", change.getString("k"));
-    assertEquals(IMAGE + "BB", change.getString("v"));
-    assertEquals(100, events.get(4).getJSONObject("data").getJSONArray("p").getJSONArray(1).getInt(2));
+    JSONObject meta = events.get(0).optJSONObject("data");
+    assertEquals(CART, meta.optString("href"));
+    assertEquals(412, meta.optInt("width"));
+    JSONObject html = events.get(1).optJSONObject("data").optJSONObject("node").optJSONArray("c").optJSONObject(0);
+    JSONObject image = html.optJSONArray("c").optJSONObject(1).optJSONArray("c").optJSONObject(0);
+    assertEquals(5, image.optInt("id"));
+    assertEquals(IMAGE, image.optJSONObject("a").optString("src"));
+    assertEquals("display:block;width:412px;height:915px", image.optJSONObject("a").optString("style"));
+    JSONObject change = events.get(3).optJSONObject("data").optJSONArray("at").optJSONObject(0);
+    assertEquals(5, change.optInt("id"));
+    assertEquals("src", change.optString("k"));
+    assertEquals(IMAGE + "BB", change.optString("v"));
+    assertEquals(100, events.get(4).optJSONObject("data").optJSONArray("p").optJSONArray(1).optInt(2));
   }
 
   @Test
-  public void aTurnedPhoneBeginsWithASnapshotAgain() throws IOException {
+  public void aTurnedPhoneBeginsWithASnapshotAgain() throws Exception {
     recording.picture(NOW, CART, 412, 915, IMAGE);
     assertTrue(recording.shows(CART, 412, 915));
     assertFalse(recording.shows(CART, 915, 412));
@@ -109,7 +108,7 @@ public class RecordingTest {
   }
 
   @Test
-  public void numbersGoOnAfterARestartInTheSameSession() throws IOException {
+  public void numbersGoOnAfterARestartInTheSameSession() throws Exception {
     for (int i = 0; i < 3; i++) recording.picture(NOW + i * 500, CART, 412, 915, IMAGE + i);
     state.save();
     recording.picture(NOW + 2000, CART, 412, 915, IMAGE); // made after the last save
@@ -134,7 +133,7 @@ public class RecordingTest {
   }
 
   @Test
-  public void touchesNeedAPictureToBeShownOn() throws IOException {
+  public void touchesNeedAPictureToBeShownOn() throws Exception {
     recording.tap(NOW, 1, 1);
     recording.flush();
     assertEquals(0, recorded().size());

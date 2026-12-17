@@ -8,8 +8,6 @@ import static org.junit.Assert.assertTrue;
 
 import java.io.File;
 import java.nio.ByteBuffer;
-import java.util.Arrays;
-import java.util.HashSet;
 import org.json.JSONObject;
 import org.junit.Before;
 import org.junit.Rule;
@@ -43,7 +41,7 @@ public class UploaderTest {
     }
 
     JSONObject head() {
-      return new JSONObject(new String(body, 0, lineEnd(), Disk.UTF8));
+      return Json.parse(new String(body, 0, lineEnd(), Disk.UTF8));
     }
 
     ByteBuffer frames() {
@@ -124,16 +122,16 @@ public class UploaderTest {
     frame(7, 0, 0, 0, 7, 0, 0, 0, 2, 5, 6);
     uploader.flush();
     JSONObject head = server.head();
-    assertEquals("if_key", head.getString("k"));
-    assertEquals("visitor-1", head.getString("v"));
-    assertEquals(START, head.getLong("fs"));
-    assertEquals(START + 1000, head.getLong("t"));
-    assertEquals("Asia/Kolkata", head.getString("tz"));
-    assertEquals("android", head.getJSONObject("a").getString("pl"));
-    assertEquals("Pixel 8", head.getJSONObject("d").getString("mdl"));
-    assertEquals(3, head.getJSONObject("d").getInt("vn"));
-    assertEquals("session-a", head.getString("rs"));
-    assertEquals("event-1", head.getJSONArray("e").getJSONObject(0).getString("u"));
+    assertEquals("if_key", head.optString("k"));
+    assertEquals("visitor-1", head.optString("v"));
+    assertEquals(START, head.optLong("fs"));
+    assertEquals(START + 1000, head.optLong("t"));
+    assertEquals("Asia/Kolkata", head.optString("tz"));
+    assertEquals("android", head.optJSONObject("a").optString("pl"));
+    assertEquals("Pixel 8", head.optJSONObject("d").optString("mdl"));
+    assertEquals(3, head.optJSONObject("d").optInt("vn"));
+    assertEquals("session-a", head.optString("rs"));
+    assertEquals("event-1", head.optJSONArray("e").optJSONObject(0).optString("u"));
     ByteBuffer frame = server.frames();
     assertEquals(10, frame.remaining());
     assertEquals(7, frame.getInt());
@@ -152,7 +150,7 @@ public class UploaderTest {
     events("session-a", 230);
     uploader.flush();
     for (int expected : new int[] {100, 100, 30}) {
-      assertEquals(expected, server.head().getJSONArray("e").length());
+      assertEquals(expected, server.head().optJSONArray("e").length());
       server.answer(200, OK);
     }
     assertNull(server.done);
@@ -165,9 +163,9 @@ public class UploaderTest {
     events("session-a", 2);
     events("session-b", 3);
     uploader.flush();
-    assertEquals(2, server.head().getJSONArray("e").length());
+    assertEquals(2, server.head().optJSONArray("e").length());
     server.answer(200, OK);
-    assertEquals(3, server.head().getJSONArray("e").length());
+    assertEquals(3, server.head().optJSONArray("e").length());
   }
 
   @Test
@@ -217,7 +215,7 @@ public class UploaderTest {
     uploader.flush();
     assertTrue(server.head().has("rs"));
     server.answer(413, "{\"detail\":\"Payload too large\"}");
-    assertEquals("the events are sent again", 1, server.head().getJSONArray("e").length());
+    assertEquals("the events are sent again", 1, server.head().optJSONArray("e").length());
     assertFalse(server.head().has("rs"));
     server.answer(200, OK);
     assertEquals(0, queue.size());
@@ -252,13 +250,13 @@ public class UploaderTest {
     uploader.refreshConfigFirst();
     uploader.flush();
     assertEquals("only what is needed to ask", 3, server.head().length());
-    assertEquals(0, server.head().getJSONArray("e").length());
+    assertEquals(0, server.head().optJSONArray("e").length());
     server.answer(503, null);
     server.clock += 2000;
     uploader.flush();
-    assertEquals("asks again", 0, server.head().getJSONArray("e").length());
+    assertEquals("asks again", 0, server.head().optJSONArray("e").length());
     server.answer(200, OK);
-    assertEquals(1, server.head().getJSONArray("e").length());
+    assertEquals(1, server.head().optJSONArray("e").length());
   }
 
   @Test
@@ -286,7 +284,9 @@ public class UploaderTest {
   @Test
   public void askingForSettingsSaysNothingAboutTheUser() {
     String line = new String(Uploader.askForConfig("if_key", START), Disk.UTF8);
-    assertEquals(new HashSet<>(Arrays.asList("k", "t", "e")), new JSONObject(line).keySet());
+    JSONObject head = Json.parse(line);
+    assertEquals(3, head.length());
+    assertTrue(head.has("k") && head.has("t") && head.has("e"));
     assertTrue(line.endsWith("\n"));
   }
 }

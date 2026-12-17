@@ -43,7 +43,7 @@ public class RulesTest {
 
   @Test
   public void theStricterSettingWins() {
-    JSONObject project = new JSONObject("{\"capture_clicks\":false,\"mask_all_text\":true,\"sample_rate\":0.5,"
+    JSONObject project = Json.parse("{\"capture_clicks\":false,\"mask_all_text\":true,\"sample_rate\":0.5,"
         + "\"require_consent\":true,\"replay_sample_rate\":0.1}");
     Settings settings = new Settings(new InsightFlowOptions().captureErrors(false).sampleRate(0.2), project);
     assertFalse(settings.clicks);
@@ -56,7 +56,7 @@ public class RulesTest {
     assertEquals(0.1, settings.replayRate, 0);
 
     Settings other = new Settings(new InsightFlowOptions().maskAllInputs(false).maskAllText(true),
-        new JSONObject("{\"mask_all_inputs\":false,\"mask_all_text\":false,\"replay_enabled\":false}"));
+        Json.parse("{\"mask_all_inputs\":false,\"mask_all_text\":false,\"replay_enabled\":false}"));
     assertFalse(other.maskInputs);
     assertTrue(other.maskText);
     assertFalse(other.replay);
@@ -118,13 +118,13 @@ public class RulesTest {
     props.put("type", Thread.State.NEW);
     JSONObject json = Json.from(props);
     list.clear();
-    assertEquals(1, json.getInt("items"));
-    assertEquals(180.5, json.getDouble("total"), 0);
-    assertEquals(3, json.getJSONArray("list").length());
-    assertEquals(5, json.getJSONArray("sizes").getInt(1));
-    assertTrue(json.getJSONObject("nested").getBoolean("a"));
+    assertEquals(1, json.optInt("items"));
+    assertEquals(180.5, json.optDouble("total"), 0);
+    assertEquals(3, json.optJSONArray("list").length());
+    assertEquals(5, json.optJSONArray("sizes").optInt(1));
+    assertTrue(json.optJSONObject("nested").optBoolean("a"));
     assertFalse(json.has("nan"));
-    assertEquals("NEW", json.getString("type"));
+    assertEquals("NEW", json.optString("type"));
     assertNull(Json.from(Collections.<String, Object>emptyMap()));
   }
 
@@ -143,18 +143,18 @@ public class RulesTest {
   @Test
   public void anErrorReportSaysWhatAndWhere() {
     JSONObject report = ErrorReport.of(new IllegalStateException("Cart total is not a number"), true, null);
-    assertEquals("IllegalStateException: Cart total is not a number", report.getString("message"));
-    assertTrue(report.getString("source"), report.getString("source").startsWith("RulesTest.java:"));
-    assertTrue(report.getString("stack").startsWith("java.lang.IllegalStateException: Cart total is not a number\n  at "));
-    assertTrue(report.getBoolean("fatal"));
+    assertEquals("IllegalStateException: Cart total is not a number", report.optString("message"));
+    assertTrue(report.optString("source"), report.optString("source").startsWith("RulesTest.java:"));
+    assertTrue(report.optString("stack").startsWith("java.lang.IllegalStateException: Cart total is not a number\n  at "));
+    assertTrue(report.optBoolean("fatal"));
   }
 
   @Test
   public void aCaughtErrorIsNotFatalAndKeepsTheAppsProperties() {
-    JSONObject props = new JSONObject().put("orderId", 7).put("message", "mine").put("fatal", true);
+    JSONObject props = Json.of("orderId", 7, "message", "mine", "fatal", true);
     JSONObject report = ErrorReport.of(new RuntimeException("theirs"), false, props);
-    assertEquals(7, report.getInt("orderId"));
-    assertEquals("RuntimeException: theirs", report.getString("message"));
+    assertEquals(7, report.optInt("orderId"));
+    assertEquals("RuntimeException: theirs", report.optString("message"));
     assertFalse(report.has("fatal"));
   }
 
@@ -165,11 +165,11 @@ public class RulesTest {
     wrapper.setStackTrace(new StackTraceElement[] {
       new StackTraceElement("android.app.ActivityThread", "performLaunchActivity", "ActivityThread.java", 4280),
     });
-    assertEquals("IllegalArgumentException: No such coffee", ErrorReport.of(wrapper, true, null).getString("message"));
+    assertEquals("IllegalArgumentException: No such coffee", ErrorReport.of(wrapper, true, null).optString("message"));
 
     JSONObject own = ErrorReport.of(new RuntimeException("Checkout failed", cause), true, null);
-    assertEquals("RuntimeException: Checkout failed", own.getString("message"));
-    assertTrue(own.getString("stack").contains("\nCaused by: java.lang.IllegalArgumentException: No such coffee\n  at "));
+    assertEquals("RuntimeException: Checkout failed", own.optString("message"));
+    assertTrue(own.optString("stack").contains("\nCaused by: java.lang.IllegalArgumentException: No such coffee\n  at "));
   }
 
   @Test
@@ -179,9 +179,9 @@ public class RulesTest {
     StackOverflowError error = new StackOverflowError();
     error.setStackTrace(stack);
     JSONObject report = ErrorReport.of(error, true, null);
-    assertEquals("StackOverflowError", report.getString("message"));
-    assertEquals("Recursion.java:12", report.getString("source"));
-    assertEquals(2000, report.getString("stack").length());
+    assertEquals("StackOverflowError", report.optString("message"));
+    assertEquals("Recursion.java:12", report.optString("source"));
+    assertEquals(2000, report.optString("stack").length());
   }
 
   @Test
