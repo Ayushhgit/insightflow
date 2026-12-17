@@ -27,7 +27,8 @@ ReplayEvent dragEvent(List<List<int>> points, int at) => {
 List<ReplayEvent> screenEvents(String url, Size size, String picture, int at) {
   final width = size.width.round();
   final height = size.height.round();
-  Map<String, Object?> element(int id, String tag, Map<String, String> attributes, [List<Object> children = const []]) =>
+  Map<String, Object?> element(int id, String tag, Map<String, String> attributes,
+          [List<Object> children = const []]) =>
       {'id': id, 't': 1, 'g': tag, 'a': attributes, 'c': children};
 
   return [
@@ -47,8 +48,11 @@ List<ReplayEvent> screenEvents(String url, Size size, String picture, int at) {
           'c': [
             element(2, 'html', const {}, [
               element(3, 'head', const {}),
-              element(4, 'body', const {'style': 'margin:0;background:#000'}, [
-                element(_pictureId, 'img', {'src': picture, 'style': 'display:block;width:${width}px;height:${height}px'}),
+              element(4, 'body', const {
+                'style': 'margin:0;background:#000'
+              }, [
+                element(
+                    _pictureId, 'img', {'src': picture, 'style': 'display:block;width:${width}px;height:${height}px'}),
               ]),
             ]),
           ],

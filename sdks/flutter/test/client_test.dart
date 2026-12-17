@@ -280,7 +280,8 @@ void main() {
     InsightFlow.captureError(const FormatException('bad total'), props: {'cart': 3, 'message': 'mine'});
     await it.flush();
     expect(it.names.first, r'$exception');
-    expect(it.events.first['pr'], allOf(containsPair('cart', 3), containsPair('message', 'FormatException: bad total')));
+    expect(
+        it.events.first['pr'], allOf(containsPair('cart', 3), containsPair('message', 'FormatException: bad total')));
     expect(it.events.first['pr'], isNot(containsPair('fatal', true)));
   });
 
@@ -423,10 +424,10 @@ void main() {
   });
 
   scene('a visit has pictures of its screens', (it) async {
-    await it.launch(options: const InsightFlowOptions());
+    await it.launch(options: const InsightFlowOptions(debug: true));
     Future<void> develop() async {
       // The engine and the packing work outside of the test's own time.
-      for (var i = 0; i < 25; i++) {
+      for (var i = 0; i < 60; i++) {
         await it.tester.pump(const Duration(milliseconds: 100));
         await it.tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       }
@@ -443,7 +444,10 @@ void main() {
     final events = [for (final frame in frames) ...frame.events];
     expect(events.take(2).map((event) => event['type']), [1, 2]);
     expect(
-      [for (final event in events) if (event['type'] == 1) (event['data']! as Map)['href']],
+      [
+        for (final event in events)
+          if (event['type'] == 1) (event['data']! as Map)['href']
+      ],
       ['app://com.example.shop/Home', 'app://com.example.shop/Cart'],
     );
     expect(events.where((event) => event['type'] == 5), hasLength(1));

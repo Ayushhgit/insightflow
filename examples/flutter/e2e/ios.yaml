@@ -1,0 +1,65 @@
+# The Corner Shop scenario (e2e/apps/README.md) on an iPhone simulator.
+appId: dev.insightflow.cornershop
+name: Corner Shop
+---
+- launchApp:
+    permissions: {}
+- extendedWaitUntil:
+    visible: "Filter coffee.*"
+    timeout: 120000
+- runScript: { file: wait.js, env: { MS: "3000" } }
+- takeScreenshot: 01-home
+- tapOn: "Filter coffee.*"
+- extendedWaitUntil:
+    visible: "Add to cart"
+    timeout: 20000
+- runScript: { file: wait.js, env: { MS: "2000" } }
+- takeScreenshot: 02-product
+- tapOn: "Add to cart"
+- runScript: { file: wait.js, env: { MS: "1500" } }
+- tapOn:
+    text: "Size guide"
+    repeat: 4
+    delay: 10
+- runScript: { file: wait.js, env: { MS: "2000" } }
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: "Cart"
+    timeout: 20000
+- runScript: { file: wait.js, env: { MS: "1500" } }
+- tapOn: "Cart"
+- runScript: { file: wait.js, env: { MS: "1500" } }
+- tapOn: "Coupon code"
+- inputText: "SECRET123"
+- runScript: { file: wait.js, env: { MS: "1200" } }
+- takeScreenshot: 03-typed
+- pressKey: Enter # closes the keyboard
+- runScript: { file: wait.js, env: { MS: "1200" } }
+- tapOn: "Checkout"
+- assertVisible: "Order placed"
+- runScript: { file: wait.js, env: { MS: "1500" } }
+- tapOn: "Sign in"
+- runScript: { file: wait.js, env: { MS: "1500" } }
+- takeScreenshot: 04-cart
+- pressKey: Home
+- runScript: { file: wait.js, env: { MS: "6000" } }
+- launchApp:
+    stopApp: false
+    permissions: {}
+- extendedWaitUntil:
+    visible: "Break things"
+    timeout: 20000
+- runScript: { file: wait.js, env: { MS: "1500" } }
+- tapOn: "Break things"
+- runScript: { file: wait.js, env: { MS: "2500" } }
+- stopApp
+- runScript: { file: wait.js, env: { MS: "1000" } }
+- launchApp:
+    permissions: {}
+- extendedWaitUntil:
+    visible: "Filter coffee.*"
+    timeout: 60000
+- runScript: { file: wait.js, env: { MS: "3500" } }
+- takeScreenshot: 05-second-start
+- pressKey: Home
+- runScript: { file: wait.js, env: { MS: "4000" } }

@@ -141,7 +141,8 @@ class _Encoder {
 
   // ------------------------------------------------------------------ headers
 
-  void _segment(int marker, List<int> data) => _out.add([0xff, marker, (data.length + 2) >> 8, (data.length + 2) & 0xff, ...data]);
+  void _segment(int marker, List<int> data) =>
+      _out.add([0xff, marker, (data.length + 2) >> 8, (data.length + 2) & 0xff, ...data]);
 
   void _writeHeaders() {
     _out.add(const [0xff, 0xd8]);
@@ -233,7 +234,13 @@ class _Encoder {
   /// Discrete cosine transform of eight values, [step] apart (Arai, Agui and Nakajima).
   void _transform(int at, int step) {
     final d = _block;
-    final i1 = at + step, i2 = i1 + step, i3 = i2 + step, i4 = i3 + step, i5 = i4 + step, i6 = i5 + step, i7 = i6 + step;
+    final i1 = at + step,
+        i2 = i1 + step,
+        i3 = i2 + step,
+        i4 = i3 + step,
+        i5 = i4 + step,
+        i6 = i5 + step,
+        i7 = i6 + step;
     final t0 = d[at] + d[i7], t7 = d[at] - d[i7];
     final t1 = d[i1] + d[i6], t6 = d[i1] - d[i6];
     final t2 = d[i2] + d[i5], t5 = d[i2] - d[i5];

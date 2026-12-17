@@ -35,7 +35,8 @@ int? nativeProcessStart() {
 /// Runs [use] with [size] zeroed bytes outside Dart's heap.
 T _withMemory<T>(int size, T Function(Pointer<Uint8> memory) use) {
   final library = Platform.isWindows ? DynamicLibrary.open('ucrtbase.dll') : _process;
-  final allocate = library.lookupFunction<Pointer<Uint8> Function(Size, Size), Pointer<Uint8> Function(int, int)>('calloc');
+  final allocate =
+      library.lookupFunction<Pointer<Uint8> Function(Size, Size), Pointer<Uint8> Function(int, int)>('calloc');
   final free = library.lookupFunction<Void Function(Pointer<Uint8>), void Function(Pointer<Uint8>)>('free');
   final memory = allocate(size, 1);
   if (memory == nullptr) throw const OutOfMemoryError();
@@ -66,15 +67,16 @@ String? _androidTimeZone() {
 
 String? _appleTimeZone() {
   final current = _process.lookupFunction<Pointer<Void> Function(), Pointer<Void> Function()>('CFTimeZoneCopySystem');
-  final name = _process
-      .lookupFunction<Pointer<Void> Function(Pointer<Void>), Pointer<Void> Function(Pointer<Void>)>('CFTimeZoneGetName');
+  final name = _process.lookupFunction<Pointer<Void> Function(Pointer<Void>), Pointer<Void> Function(Pointer<Void>)>(
+      'CFTimeZoneGetName');
   final copy = _process.lookupFunction<Uint8 Function(Pointer<Void>, Pointer<Uint8>, Long, Uint32),
       int Function(Pointer<Void>, Pointer<Uint8>, int, int)>('CFStringGetCString');
   final release = _process.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('CFRelease');
   const utf8Encoding = 0x08000100;
   final zone = current();
   try {
-    return _withMemory(128, (memory) => copy(name(zone), memory, 128, utf8Encoding) != 0 ? _readText(memory, 128) : null);
+    return _withMemory(
+        128, (memory) => copy(name(zone), memory, 128, utf8Encoding) != 0 ? _readText(memory, 128) : null);
   } finally {
     release(zone);
   }
@@ -91,9 +93,8 @@ String? _linuxTimeZone() {
 
 /// Through ICU, which is part of Windows 10 and later; Windows' own names are not IANA names.
 String? _windowsTimeZone() {
-  final read = DynamicLibrary.open('icu.dll')
-      .lookupFunction<Int32 Function(Pointer<Uint16>, Int32, Pointer<Int32>), int Function(Pointer<Uint16>, int, Pointer<Int32>)>(
-          'ucal_getDefaultTimeZone');
+  final read = DynamicLibrary.open('icu.dll').lookupFunction<Int32 Function(Pointer<Uint16>, Int32, Pointer<Int32>),
+      int Function(Pointer<Uint16>, int, Pointer<Int32>)>('ucal_getDefaultTimeZone');
   return _withMemory(264, (memory) {
     final text = (memory + 8).cast<Uint16>();
     final length = read(text, 128, memory.cast());
@@ -109,8 +110,8 @@ int _linuxProcessStart() {
   // The second field is the program's name in brackets and may contain spaces. Field 22 is the start time.
   final afterName = stat.substring(stat.lastIndexOf(')') + 2).split(' ');
   final started = int.parse(afterName[19]) * 10;
-  final clock = _process
-      .lookupFunction<Int Function(Int, Pointer<Long>), int Function(int, Pointer<Long>)>('clock_gettime');
+  final clock =
+      _process.lookupFunction<Int Function(Int, Pointer<Long>), int Function(int, Pointer<Long>)>('clock_gettime');
   const sinceBoot = 7; // CLOCK_BOOTTIME, which goes on while the device sleeps
   return _withMemory(16, (memory) {
     final time = memory.cast<Long>();

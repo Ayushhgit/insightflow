@@ -22,7 +22,8 @@ void main() {
       );
     });
 
-    void down(Offset at, {int ms = 0, int pointer = 1, PointerDeviceKind kind = PointerDeviceKind.touch, int buttons = 1}) =>
+    void down(Offset at,
+            {int ms = 0, int pointer = 1, PointerDeviceKind kind = PointerDeviceKind.touch, int buttons = 1}) =>
         fingers.down(
           PointerDownEvent(
             position: at,

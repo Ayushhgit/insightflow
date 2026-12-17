@@ -32,7 +32,8 @@ void main() {
       [for (final cover in findCovers(allInputs: allInputs, allText: allText)) cover.rect];
 
   Matcher covering(Rect wanted) => predicate<Rect>(
-        (rect) => rect.expandToInclude(wanted) == rect && rect.width < wanted.width + 12 && rect.height < wanted.height + 12,
+        (rect) =>
+            rect.expandToInclude(wanted) == rect && rect.width < wanted.width + 12 && rect.height < wanted.height + 12,
         'covers $wanted and little more',
       );
 
@@ -124,7 +125,9 @@ void main() {
           height: 50,
           child: Stack(
             clipBehavior: Clip.none,
-            children: [Positioned(left: 80, top: 30, width: 60, height: 60, child: ColoredBox(color: Color(0xFFFF0000)))],
+            children: [
+              Positioned(left: 80, top: 30, width: 60, height: 60, child: ColoredBox(color: Color(0xFFFF0000)))
+            ],
           ),
         ),
       ),

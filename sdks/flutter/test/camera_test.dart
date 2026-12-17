@@ -40,7 +40,8 @@ class _Colours {
     return false;
   }
 
-  Color _colour(int pixel) => Color.fromARGB(_rgba[pixel * 4 + 3], _rgba[pixel * 4], _rgba[pixel * 4 + 1], _rgba[pixel * 4 + 2]);
+  Color _colour(int pixel) =>
+      Color.fromARGB(_rgba[pixel * 4 + 3], _rgba[pixel * 4], _rgba[pixel * 4 + 1], _rgba[pixel * 4 + 2]);
 }
 
 /// Many small patches of every colour, as in a photo.
@@ -69,7 +70,8 @@ void main() {
     await tester.pumpWidget(
       RepaintBoundary(
         key: window,
-        child: MaterialApp(debugShowCheckedModeBanner: false, home: Scaffold(backgroundColor: Colors.white, body: body)),
+        child:
+            MaterialApp(debugShowCheckedModeBanner: false, home: Scaffold(backgroundColor: Colors.white, body: body)),
       ),
     );
     await tester.pumpAndSettle();
@@ -86,7 +88,8 @@ void main() {
   }
 
   testWidgets('a picture is at most 480 pixels wide and shows the screen', (tester) async {
-    await pump(tester, const Center(child: ColoredBox(color: Color(0xFF0000FF), child: SizedBox(width: 200, height: 100))));
+    await pump(
+        tester, const Center(child: ColoredBox(color: Color(0xFF0000FF), child: SizedBox(width: 200, height: 100))));
     final (shot, colours) = await take(tester);
     expect(shot.size, const Size(800, 600));
     expect((colours.width, colours.height), (480, 360));

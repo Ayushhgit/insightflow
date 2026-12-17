@@ -152,7 +152,8 @@ class Screens {
       final page = top is ModalRoute<Object?> ? top.subtreeContext as Element? : null;
       candidates = [
         for (final inner in _open.keys)
-          if (page != null && identical(_outerOf(inner), navigator) && _isShownIn(page, inner.context as Element)) inner,
+          if (page != null && identical(_outerOf(inner), navigator) && _isShownIn(page, inner.context as Element))
+            inner,
       ];
     }
     return visible;

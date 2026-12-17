@@ -153,7 +153,8 @@ class Outbox {
       if (frames.isNotEmpty) 'rs': frames.first.session,
     });
     final list = events.map((event) => event.json).join(',');
-    final body = BytesBuilder(copy: false)..add(utf8.encode('${fields.substring(0, fields.length - 1)},"e":[$list]}\n'));
+    final body = BytesBuilder(copy: false)
+      ..add(utf8.encode('${fields.substring(0, fields.length - 1)},"e":[$list]}\n'));
     for (final frame in frames.toList()) {
       if (body.length + frame.bytes.length > _maxUpload) {
         frames.remove(frame); // stays in the outbox for the next upload

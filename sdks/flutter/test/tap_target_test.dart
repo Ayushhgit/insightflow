@@ -55,7 +55,11 @@ void main() {
 
   final selectors = <String, (Widget, Finder, Object)>{
     'a Material button': (FilledButton(onPressed: () {}, child: const Text('Buy')), find.text('Buy'), 'Button "Buy"'),
-    'a Cupertino button': (CupertinoButton(onPressed: () {}, child: const Text('Buy')), find.text('Buy'), 'Button "Buy"'),
+    'a Cupertino button': (
+      CupertinoButton(onPressed: () {}, child: const Text('Buy')),
+      find.text('Buy'),
+      'Button "Buy"'
+    ),
     'a disabled button': (const TextButton(onPressed: null, child: Text('Buy')), find.text('Buy'), 'Button "Buy"'),
     'a button with a key that holds data': (
       TextButton(key: const Key('order-8231'), onPressed: () {}, child: const Text('Open')),

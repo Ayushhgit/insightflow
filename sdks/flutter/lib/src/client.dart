@@ -130,6 +130,7 @@ class Client with WidgetsBindingObserver {
       return identity != null && identity.session.id == session ? identity.takeFrameNumber() : null;
     },
     send: _sendFrame,
+    log: _log,
   );
 
   static int _systemClock() => DateTime.now().millisecondsSinceEpoch;

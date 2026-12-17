@@ -30,7 +30,8 @@ class Api {
   /// Sends [body]. Throws when the server cannot be reached.
   Future<Reply> post(Uint8List body) async {
     // Plain text, as from the web tracker: a browser then sends it to another host without asking first.
-    final response = await _client.post(_url, headers: const {'Content-Type': 'text/plain'}, body: body).timeout(_patience);
+    final response =
+        await _client.post(_url, headers: const {'Content-Type': 'text/plain'}, body: body).timeout(_patience);
     Object? answer;
     try {
       answer = jsonDecode(response.body);

@@ -28,7 +28,8 @@ void main() {
   });
 
   test('settings that make no sense change nothing', () {
-    final settings = Settings(const InsightFlowOptions(), {'sample_rate': 'all', 'capture_clicks': null, 'mask_all_text': 1});
+    final settings =
+        Settings(const InsightFlowOptions(), {'sample_rate': 'all', 'capture_clicks': null, 'mask_all_text': 1});
     expect(settings.sampleRate, 1);
     expect(settings.captureClicks, isTrue);
     expect(settings.maskAllText, isFalse);

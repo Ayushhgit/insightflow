@@ -81,10 +81,12 @@ const Set<String> _plumbing = {
   'ListView', 'ListenableBuilder', 'ListenableProvider', 'Listener', 'Localizations', 'Material', 'MouseRegion',
   'MultiBlocListener', 'MultiBlocProvider', 'MultiProvider', 'MultiRepositoryProvider', 'NavigatorPopHandler', 'Obx',
   'Observer', 'PageView', 'PopScope', 'PrimaryScrollController', 'Provider', 'ProviderScope', 'ProxyProvider',
-  'RawGestureDetector', 'RepositoryProvider', 'RotationTransition', 'SafeArea', 'ScaleTransition', 'ScrollConfiguration',
+  'RawGestureDetector', 'RepositoryProvider', 'RotationTransition', 'SafeArea', 'ScaleTransition',
+  'ScrollConfiguration',
   'Scrollable', 'Scrollbar', 'Selector', 'Shortcuts', 'SingleChildScrollView', 'SizeTransition', 'SlideTransition',
   'StatefulBuilder', 'StreamBuilder', 'StreamProvider', 'TapRegion', 'TextFieldTapRegion', 'Theme', 'TickerMode',
-  'Title', 'Tooltip', 'TweenAnimationBuilder', 'UnconstrainedBox', 'UncontrolledProviderScope', 'ValueListenableBuilder',
+  'Title', 'Tooltip', 'TweenAnimationBuilder', 'UnconstrainedBox', 'UncontrolledProviderScope',
+  'ValueListenableBuilder',
   'Visibility', 'WidgetInspector', 'WillPopScope',
 };
 

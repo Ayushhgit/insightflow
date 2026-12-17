@@ -34,7 +34,9 @@ void main() {
     flutterError(first);
     expect(PlatformDispatcher.instance.onError!(second, StackTrace.current), isTrue);
     expect(passedOn, [first, second]);
-    expect([for (final props in reported) props['message']], [
+    expect([
+      for (final props in reported) props['message']
+    ], [
       'Bad state: Cart total is not a number',
       'Exception: no connection',
     ]);

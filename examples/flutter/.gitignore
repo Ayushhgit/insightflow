@@ -7,6 +7,7 @@ pubspec.lock
 
 # Made by "flutter create". Only the Android manifest is ours.
 /.metadata
+/README.md
 /android/*
 !/android/app/
 /android/app/*

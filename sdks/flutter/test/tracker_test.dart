@@ -51,7 +51,8 @@ class _Visit {
 
   List<Object?> get names => [for (final event in events) event['n']];
 
-  Map<String, Object?> props(String name) => events.lastWhere((event) => event['n'] == name)['pr']! as Map<String, Object?>;
+  Map<String, Object?> props(String name) =>
+      events.lastWhere((event) => event['n'] == name)['pr']! as Map<String, Object?>;
 
   void open(int at, {bool cold = false, int? startMs, String? link, String? referrer}) =>
       tracker.open(_start + at, cold: cold, startMs: startMs, link: link, referrer: referrer);
@@ -81,7 +82,8 @@ void main() {
 
   test('a visit begins with the start of the app and its first screen', () {
     final it = visit()
-      ..open(0, cold: true, startMs: 800, link: 'shop://cart?token=1&utm_source=mail', referrer: 'https://news.example/?q=x')
+      ..open(0,
+          cold: true, startMs: 800, link: 'shop://cart?token=1&utm_source=mail', referrer: 'https://news.example/?q=x')
       ..screen(_home, 5)
       ..event('searched', 10, {'for': 'tea'});
     expect(it.names, [r'$app_open', r'$pageview', 'searched']);
@@ -133,7 +135,8 @@ void main() {
       ..close(5000)
       ..open(11000)
       ..screen(_home, 13000);
-    expect(it.names, [r'$app_open', r'$pageview', r'$engagement', r'$app_background', r'$app_open', r'$pageleave', r'$pageview']);
+    expect(it.names,
+        [r'$app_open', r'$pageview', r'$engagement', r'$app_background', r'$app_open', r'$pageleave', r'$pageview']);
     expect(it.props(r'$app_open'), {'cold': false});
     expect(it.props(r'$engagement'), {'engaged_ms': 5000});
     expect(it.props(r'$pageleave'), {'engaged_ms': 2000, 'total_engaged_ms': 7000, 'duration_ms': 7000});
@@ -202,7 +205,9 @@ void main() {
     it.tracker.resume(_start + 9000);
     it.report(10000);
     expect(it.names.skip(2), [r'$engagement', r'$engagement']);
-    expect([for (final event in it.events.skip(2)) event['pr']], [
+    expect([
+      for (final event in it.events.skip(2)) event['pr']
+    ], [
       {'engaged_ms': 2000},
       {'engaged_ms': 1000},
     ]);

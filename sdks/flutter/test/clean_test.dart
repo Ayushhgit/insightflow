@@ -24,7 +24,8 @@ void main() {
     });
 
     test('give their campaign away', () {
-      expect(campaignOf('https://shop.example/?a=1&utm_source=mail&utm_term=tea#utm_medium=x'), 'utm_source=mail&utm_term=tea');
+      expect(campaignOf('https://shop.example/?a=1&utm_source=mail&utm_term=tea#utm_medium=x'),
+          'utm_source=mail&utm_term=tea');
       expect(campaignOf('shop://cart'), '');
     });
   });

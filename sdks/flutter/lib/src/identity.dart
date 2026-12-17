@@ -44,7 +44,8 @@ class Session {
 
 /// Who is using the app: a random id made on first launch, the app's own user id, and the current [Session].
 class Identity {
-  Identity(this._store, {required int now, required this.idleMs}) : _session = Session._fromJson(_store.readJson(Store.session)) {
+  Identity(this._store, {required int now, required this.idleMs})
+      : _session = Session._fromJson(_store.readJson(Store.session)) {
     if (_store.readJson(Store.visitor)
         case {'id': final String id, 'first': final int first, 'user': final String? user}) {
       visitorId = id;

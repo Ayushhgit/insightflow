@@ -16,6 +16,7 @@ class Recorder {
     required this.isMoving,
     required this.nextNumber,
     required this.send,
+    required this.log,
     this.pack = _packInBackground,
   });
 
@@ -32,6 +33,9 @@ class Recorder {
 
   /// Hands over a finished frame. Returns false when it could not be kept.
   final bool Function(String session, Uint8List frame) send;
+
+  /// Says what happens, to a developer who asked for that.
+  final void Function(String message) log;
 
   final Future<Uint8List> Function(PictureFrame frame) pack;
 
@@ -171,7 +175,8 @@ class Recorder {
       final shot = await takePicture(url);
       _failures = 0;
       if (session == _session) await _record(session, url, shot, at, isNew: isNew);
-    } catch (_) {
+    } catch (error) {
+      log('no picture: $error');
       // The window may just be changing. Try again, but not for ever.
       if (++_failures < _maxFailures) _changedAt ??= at;
     } finally {
@@ -196,6 +201,7 @@ class Recorder {
     if (url == _url) _isNew = false;
     final startsPage = isNew || last == null || last.size != shot.size;
     final frame = await pack((number: number, before: before, url: url, at: at, shot: shot, startsPage: startsPage));
+    log('picture ${shot.format} ${shot.bytes.length ~/ 1024} KB after ${now() - at} ms');
     if (!send(session, frame)) _isNew = true;
   }
 

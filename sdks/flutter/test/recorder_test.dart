@@ -28,6 +28,7 @@ class _Studio {
         frames.add(Frame(frame));
         return true;
       },
+      log: (_) {},
       pack: (frame) async => packPicture(frame),
     )..start('session-1');
   }
@@ -48,7 +49,9 @@ class _Studio {
 
   int get _ms => _time.elapsed.inMilliseconds;
 
-  List<List<Object?>> get types => [for (final frame in frames) [for (final event in frame.events) event['type']]];
+  List<List<Object?>> get types => [
+        for (final frame in frames) [for (final event in frame.events) event['type']]
+      ];
 
   void wait(int ms) => _time.elapse(Duration(milliseconds: ms));
 

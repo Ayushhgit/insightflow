@@ -40,7 +40,8 @@ class Camera {
   final Set<String> _photographic = {};
 
   /// Takes a picture of [window], the boundary that [root] made. Must be called between two frames.
-  Future<Shot> take(Element root, RenderRepaintBoundary window, {required String screen, required Settings settings}) async {
+  Future<Shot> take(Element root, RenderRepaintBoundary window,
+      {required String screen, required Settings settings}) async {
     final size = window.size;
     final scale = min(1.0, _maxWidth / size.width);
     // Both are read from the same frame: nothing else runs until the picture has been handed to the engine.
