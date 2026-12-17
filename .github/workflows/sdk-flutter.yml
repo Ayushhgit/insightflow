@@ -129,6 +129,7 @@ jobs:
 
   android:
     name: Android emulator
+    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -180,6 +181,7 @@ jobs:
 
   ios:
     name: iPhone simulator
+    needs: check
     runs-on: macos-latest
     timeout-minutes: 75
     steps:
