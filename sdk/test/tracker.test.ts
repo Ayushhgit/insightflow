@@ -103,6 +103,26 @@ describe("Tracker", () => {
     expect(JSON.stringify(all)).not.toContain("jane");
   });
 
+  it("reports how long the app took to open, from the start of its process if that is known", async () => {
+    const { events } = setup();
+    const paint = { startTime: 420.4 } as PerformanceEntry;
+    vi.spyOn(performance, "getEntriesByName").mockImplementation((n) => (n === "first-contentful-paint" ? [paint] : []));
+    const opens = () => events().filter((e) => e.n === "$app_open");
+    const open = async (startedAt?: number) => {
+      sessionStorage.clear();
+      const before = opens().length;
+      const t = new Tracker();
+      t.init({ projectId: "if_test", apiHost: "https://api.test", app: { id: "com.example.notes", startedAt } });
+      await vi.waitFor(() => expect(opens()).toHaveLength(before + 1));
+      return opens().pop().pr;
+    };
+    expect(await open()).toEqual({ cold: true, start_ms: 420 });
+    expect(await open(performance.timeOrigin - 700)).toEqual({ cold: true, start_ms: 1120 });
+    expect(await open(performance.timeOrigin - 3_600_000)).toEqual({ cold: true, start_ms: 420 });
+    vi.restoreAllMocks();
+    expect(events().filter((e) => e.n === "$web_vitals" || e.n === "$performance")).toEqual([]);
+  });
+
   it("uses cached settings on the next page load", async () => {
     setup({ replay_enabled: false, sample_rate: 1 });
     const a = new Tracker();
