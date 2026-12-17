@@ -65,13 +65,16 @@ async function tap(id, text, times = 1) {
   shot(id);
 }
 
-const start = () => sh(`monkey -p ${PKG} -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1`);
+// What a tap on the app's icon does. (`monkey -p` is shorter, but gives up when any other app hangs, as launchers do on a
+// freshly booted emulator.)
+const activity = sh(`cmd package resolve-activity --brief -c android.intent.category.LAUNCHER ${PKG}`).trim().split("\n").pop().trim();
+const start = () => sh(`am start -W -f 0x10200000 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${activity}`);
 
 // No animations to wait for, and no "keeps stopping" dialog in the way of the next start.
 sh("for s in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $s 0; done; settings put global hide_error_dialogs 1");
 sh(`pm clear ${PKG}`);
 start();
-await find("product-filter-coffee", "Filter coffee", 60);
+await find("product-filter-coffee", "Filter coffee", 120);
 await wait(3000);
 shot("home");
 await tap("product-filter-coffee", "Filter coffee");
