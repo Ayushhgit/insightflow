@@ -86,7 +86,9 @@ A screen is sent as a URL: `app://{bundle id}/{screen name}`, percent-encoded pe
 ("Product details"). Use the name of the screen, not its data: `/user/[id]` or `UserProfile`, never `/user/8231`.
 
 Deep links and campaigns: put `utm_source`, `utm_medium`, `utm_campaign` on the URL of the first screen view, and
-what opened the app in `r` (a web URL, or `android-app://com.whatsapp`). That fills the traffic source.
+what opened the app in `r` (a web URL, or `android-app://com.whatsapp`). That fills the traffic source. In every URL you send
+(`url`, `r`, `link`), replace the values of query parameters whose name matches
+`/pass|pwd|token|secret|auth|session|key|email|card|cc|cvv|ssn|phone/i` with `[redacted]`, except `utm_*`.
 
 ## Sessions and time
 
@@ -120,9 +122,12 @@ Showing the screen that is already showing (same name and same parameters) is no
 ### Tap targets
 
 `selector` groups taps on the same control, so it must be stable across launches: the developer's own id when there is
-one (`#login_button`), otherwise type and label (`Button "Add to cart"`). `text` is what the user sees on it, at most 80
-characters. Never read the content of text inputs. Replace e-mail addresses and runs of 6 or more digits in labels
-with `*`. Taps inside masked or blocked views are sent without `text` and with a selector that has no label.
+one (`#login_button`), otherwise type and label (`Button "Add to cart"`). `text` is what the user sees on it: white space
+collapsed, `[^\s@]+@[^\s@]+` replaced by `[email]`, runs of 6 or more digits by `[number]`, at most 60 characters. Never read
+the content of text inputs. Taps inside masked or blocked views, and all taps when `mask_all_text` is on, are sent without
+`text` and with a selector that has no label.
+
+The target is the nearest view around the touch point that reacts to taps; if there is none, the deepest view there.
 
 ## Delivery
 
@@ -130,6 +135,12 @@ Upload at launch, then every 15 seconds while there is something to send, at 100
 background. Keep unsent events on the device (at most 500, at most 3 days old: the server re-dates anything older) and
 send them on the next launch. A crash report must survive the crash: write it to disk before handing over to the
 previous crash handler. Never block the main thread on the network or the disk, and never throw into the app.
+
+## Sampling
+
+`unit(s)` is the 32-bit FNV-1a hash of the string divided by 4294967295 (offset basis 2166136261, prime 16777619, one
+step per character; ids are ASCII). An install is tracked when `unit(visitor id) < sample_rate`. A session is recorded when
+`replay_enabled` is on and `unit(session id + ":replay") < replay_sample_rate`.
 
 ## Consent and opting out
 
@@ -174,7 +185,7 @@ Before a picture leaves the device, cover with solid blocks: every text input th
 views the developer marked as masked or blocked, and all text when `mask_all_text` is on. Do not capture windows the
 system protects (`FLAG_SECURE`).
 
-Record a session when `replay_enabled` is on and the session falls inside `replay_sample_rate`.
+Which sessions to record: see [Sampling](#sampling).
 
 ## Minimal integration
 
