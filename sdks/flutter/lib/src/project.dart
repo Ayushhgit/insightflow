@@ -19,8 +19,8 @@ class Project {
   String _saved = '';
   int _savedAt = 0;
 
-  /// The settings: the copy on the device when that is fresh enough, or else asked for before anything is sent about the
-  /// visitor. Null when the project does not exist.
+  /// The settings: the copy on the device when that is fresh enough, or else asked for before anything is sent about
+  /// the visitor. Null when the project does not exist.
   Future<Map<String, Object?>?> load() async {
     if (_fresh != null) return _fresh;
     var known = const <String, Object?>{};

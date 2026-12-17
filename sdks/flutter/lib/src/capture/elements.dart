@@ -1,5 +1,5 @@
-/// Finding things in the element tree. Everything here also works in release builds, where the inspector's shortcut from
-/// a render object to its widget is missing.
+/// Finding things in the element tree. Everything here also works in release builds, where the inspector's shortcut
+/// from a render object to its widget is missing.
 library;
 
 import 'package:flutter/widgets.dart';
@@ -54,8 +54,8 @@ Element? _search(RenderObject target, Element root) {
   return found;
 }
 
-/// True when [element] is painted, as far as the widgets between it and [ancestor] decide: an inactive tab, for example,
-/// is not.
+/// True when [element] is painted, as far as the widgets between it and [ancestor] decide: an inactive tab, for
+/// example, is not.
 bool isOnstage(Element element, Element ancestor) {
   var onstage = true;
   var child = element;

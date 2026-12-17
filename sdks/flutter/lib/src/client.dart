@@ -472,8 +472,8 @@ class Client with WidgetsBindingObserver {
     _beat = Timer.periodic(_heartbeat, (_) => unawaited(flush()));
   }
 
-  /// Runs [action] with the tracker, now or as soon as there is one. [isCall]: the app asked for it, so it is kept while
-  /// consent is missing, too. What is captured by itself is not.
+  /// Runs [action] with the tracker, now or as soon as there is one. [isCall]: the app asked for it, so it is kept
+  /// while consent is missing, too. What is captured by itself is not.
   void _do(void Function(Tracker tracker) action, {bool isCall = false}) => _safely(() {
         switch (_phase) {
           case _Phase.tracking:

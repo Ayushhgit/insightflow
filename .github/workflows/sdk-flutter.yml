@@ -63,28 +63,69 @@ jobs:
           flutter pub downgrade
           flutter analyze lib
 
-  example:
-    name: Example app (${{ matrix.target }})
+  linux:
+    name: Linux desktop
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [web, linux]
-    defaults:
-      run:
-        working-directory: examples/flutter
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/server
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
-      - name: Tools for Linux apps
-        if: matrix.target == 'linux'
-        run: sudo apt-get update -q && sudo apt-get install -yq clang cmake ninja-build pkg-config libgtk-3-dev
-      - run: flutter create --platforms=${{ matrix.target }} --org dev.insightflow --project-name cornershop .
-      - run: flutter analyze
-      - run: flutter test
-      - run: flutter build ${{ matrix.target }} --release --dart-define=IF_KEY=if_example
+      - run: sudo apt-get update -qq && sudo apt-get install -yqq clang cmake ninja-build pkg-config libgtk-3-dev xvfb openbox xdotool imagemagick > /dev/null
+      - name: Check and build the example
+        working-directory: examples/flutter
+        run: |
+          flutter create --platforms=linux --org dev.insightflow --project-name cornershop .
+          flutter analyze
+          flutter test
+          flutter build linux --release --dart-define=IF_KEY="$IF_KEY" --dart-define=IF_HOST="$IF_HOST" --dart-define=IF_DEBUG=true
+      - name: Play the scenario
+        run: xvfb-run -a -s "-screen 0 900x1000x24" bash examples/flutter/e2e/linux.sh examples/flutter/build/linux/x64/release/bundle/cornershop e2e/test-results/device-flutter
+      - name: Check what arrived
+        if: ${{ !cancelled() }}
+        working-directory: e2e
+        env: { IF_PLATFORM: linux, IF_FRAMEWORK: flutter, IF_PICTURES: image, IF_APP_ID: cornershop }
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test -c playwright.apps.config.ts
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: flutter-linux
+          path: |
+            e2e/test-results/
+            ${{ runner.temp }}/server.log
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/server
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Everything that calculates, as JavaScript
+        working-directory: sdks/flutter
+        run: flutter test --platform chrome test/clean_test.dart test/identity_test.dart test/ids_test.dart test/settings_test.dart test/tracker_test.dart
+      - name: Build the example
+        working-directory: examples/flutter
+        run: |
+          flutter create --platforms=web --org dev.insightflow --project-name cornershop .
+          flutter build web --release --dart-define=IF_KEY="$IF_KEY" --dart-define=IF_HOST="$IF_HOST" --dart-define=IF_DEBUG=true
+      - name: Visit it and check what arrives
+        working-directory: e2e
+        run: |
+          npx playwright install --with-deps chromium
+          node ../examples/flutter/e2e/web.mjs ../examples/flutter/build/web test-results/device-flutter
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: flutter-web
+          path: |
+            e2e/test-results/
+            ${{ runner.temp }}/server.log
 
   android:
     name: Android emulator

@@ -42,8 +42,8 @@ class Camera {
   /// Takes a picture of [window], the boundary that [root] made. Must be called between two frames.
   Future<Shot> take(Element root, RenderRepaintBoundary window,
       {required String screen, required Settings settings}) async {
-    // A copy: in debug mode the size of a box holds on to the whole render tree, which cannot be sent to the isolate that
-    // packs the picture.
+    // A copy: in debug mode the size of a box holds on to the whole render tree, which cannot be sent to the isolate
+    // that packs the picture.
     final size = Size.copy(window.size);
     final scale = min(1.0, _maxWidth / size.width);
     // Both are read from the same frame: nothing else runs until the picture has been handed to the engine.

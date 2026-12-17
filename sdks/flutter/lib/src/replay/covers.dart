@@ -17,7 +17,8 @@ class Cover {
 
 final RegExp _privateHint = RegExp('password|creditCard|oneTimeCode|email|telephone', caseSensitive: false);
 
-/// Finds what must not be seen in a picture of [window]: text fields, masked and blocked widgets and, if asked, all text.
+/// Finds what must not be seen in a picture of [window]: text fields, masked and blocked widgets and, if asked, all
+/// text.
 ///
 /// Throws when a place cannot be worked out. There must be no picture then.
 class CoverFinder {
@@ -177,7 +178,8 @@ class CoverFinder {
   }
 
   /// The opaque surfaces of [layer], such as the card of a dialog. Only looks through render objects that are known to
-  /// paint their child as it is. Behind anything else the blocks stay on top: too much is hidden then, never too little.
+  /// paint their child as it is. Behind anything else the blocks stay on top: too much is hidden then, never too
+  /// little.
   List<Path> _surfacesOf(Element layer) {
     final surfaces = <Path>[];
     void look(Element element) {
