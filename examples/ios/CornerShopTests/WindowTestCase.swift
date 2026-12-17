@@ -59,7 +59,7 @@ struct Pixels {
     private let scale: CGFloat
     private let bytes: [UInt8]
 
-    init(_ picture: Picture) {
+    init(_ picture: ScreenPicture) {
         let context = picture.context
         width = context.width
         height = context.height

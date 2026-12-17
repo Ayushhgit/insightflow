@@ -31,6 +31,16 @@ targets: [
 pod 'InsightFlow', :git => 'https://github.com/Ayushhgit/insightflow.git', :branch => 'main'
 ```
 
+Xcode 27 builds for iOS 15 and later only. If it complains about the deployment target of your pods, raise it in the Podfile:
+
+```ruby
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    target.build_configurations.each { |config| config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0' }
+  end
+end
+```
+
 ### Start it
 
 Start the SDK as early as possible. The key and the address are in the dashboard under **Settings → App**.

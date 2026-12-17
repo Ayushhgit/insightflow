@@ -13,8 +13,8 @@ final class ReplayTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    private func picture(_ gray: CGFloat, size: CGSize = CGSize(width: 393, height: 852)) -> Picture {
-        let picture = Picture(size: size)!
+    private func picture(_ gray: CGFloat, size: CGSize = CGSize(width: 393, height: 852)) -> ScreenPicture {
+        let picture = ScreenPicture(size: size)!
         picture.context.setFillColor(gray: gray, alpha: 1)
         picture.context.fill(CGRect(origin: .zero, size: size))
         return picture

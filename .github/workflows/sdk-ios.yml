@@ -51,15 +51,16 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
-      - name: Build the app and its tests
-        id: build
+      - name: Make the Xcode project
         run: |
-          echo "SIMULATOR=$(bash examples/ios/boot-simulator.sh)" | tee -a "$GITHUB_ENV"
-          source "$GITHUB_ENV"
-          export SIMULATOR
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
-          (cd examples/ios && xcodegen --quiet)
-          bash examples/ios/test.sh build
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          cd examples/ios && "$RUNNER_TEMP/xcodegen/bin/xcodegen"
+      - run: echo "SIMULATOR=$(bash examples/ios/boot-simulator.sh)" | tee -a "$GITHUB_ENV"
+      - name: Build the apps and their tests
+        id: build
+        run: bash examples/ios/test.sh build
       - name: Pictures, labels and screens
         run: bash examples/ios/test.sh CornerShopTests
       - name: Other kinds of apps

@@ -6,8 +6,8 @@ enum Camera {
     private static let blockColor = UIColor(red: 0.56, green: 0.58, blue: 0.62, alpha: 1)
 
     /// nil when there is nothing on display.
-    static func picture(covers: Covers) -> Picture? {
-        guard let main = Windows.main, let picture = Picture(size: main.bounds.size) else { return nil }
+    static func picture(covers: Covers) -> ScreenPicture? {
+        guard let main = Windows.main, let picture = ScreenPicture(size: main.bounds.size) else { return nil }
         UIGraphicsPushContext(picture.context)
         defer { UIGraphicsPopContext() }
         var isDrawn = false

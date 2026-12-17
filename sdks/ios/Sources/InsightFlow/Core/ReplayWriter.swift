@@ -21,7 +21,7 @@ final class ReplayWriter {
     }
 
     /// Records a picture of the screen on display unless it looks like the one before. Returns the size of what it wrote.
-    func add(_ picture: Picture, of view: ScreenView, in session: Session, at ms: Int64) -> Int {
+    func add(_ picture: ScreenPicture, of view: ScreenView, in session: Session, at ms: Int64) -> Int {
         let shown = Scene(session: session.id, view: view.id, width: picture.width, height: picture.height)
         let checksum = picture.checksum
         if shown == scene, checksum == lastPicture { return 0 }

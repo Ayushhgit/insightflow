@@ -169,7 +169,7 @@ final class Client {
         queue.async { self.running?.uploader.retryNow() }
     }
 
-    func picture(_ picture: Picture) {
+    func picture(_ picture: ScreenPicture) {
         let now = Moment.now()
         queue.async { self.record(picture, at: now) }
     }
@@ -438,7 +438,7 @@ final class Client {
         return session
     }
 
-    private func record(_ picture: Picture, at now: Moment) {
+    private func record(_ picture: ScreenPicture, at now: Moment) {
         guard let running = running, let session = recorded(running), let view = running.tracker.memory.view else { return }
         running.tracker.addReplayBytes(running.replay.add(picture, of: view, in: session, at: now.ms))
         updateWatching()
