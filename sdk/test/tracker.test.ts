@@ -83,6 +83,26 @@ describe("Tracker", () => {
     expect(typeof d.tz).toBe("string");
   });
 
+  it("inside an app, reports screens, opening and leaving instead of a website", async () => {
+    const { uploads, events } = setup();
+    const t = new Tracker();
+    t.init({ projectId: "if_test", apiHost: "https://api.test", app: { id: "com.example.notes", version: "3.1.0", platform: "windows" } });
+    await started(t);
+    t.captureError(new Error("open C:\\Users\\jane\\x.txt failed"));
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    hidden.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    hidden.mockRestore();
+    await t.flush();
+    expect(uploads[0].head.a).toMatchObject({ pl: "windows", id: "com.example.notes", v: "3.1.0", fw: "webview" });
+    const all = events();
+    expect(all.filter((e) => e.n !== "$engagement").map((e) => e.n)).toEqual(["$app_open", "$pageview", "$exception", "$app_background", "$app_open"]);
+    expect(all.filter((e) => e.n === "$app_open").map((e) => e.pr.cold)).toEqual([true, false]);
+    expect(all.every((e) => e.url.startsWith("app://com.example.notes/"))).toBe(true);
+    expect(JSON.stringify(all)).not.toContain("jane");
+  });
+
   it("uses cached settings on the next page load", async () => {
     setup({ replay_enabled: false, sample_rate: 1 });
     const a = new Tracker();

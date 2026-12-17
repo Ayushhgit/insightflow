@@ -1,5 +1,6 @@
 import type { DeviceInfo } from "./device";
 import type { Store } from "./identity";
+import type { AppInfo } from "./page";
 import type { RemoteConfig, TrackedEvent } from "./types";
 
 const FLUSH_INTERVAL_MS = 15_000;
@@ -108,7 +109,7 @@ export class Transport {
     private key: string,
     private store: Store,
     private debug: boolean,
-    private context: () => { firstSeen: number | null; tz: string; device?: DeviceInfo },
+    private context: () => { firstSeen: number | null; tz: string; app?: AppInfo; device?: DeviceInfo },
     private onResult: (r: UploadResult) => void,
   ) {
     this.url = `${apiHost}/i`;
@@ -149,7 +150,7 @@ export class Transport {
     const c = this.context();
     // Device details ride along only with events; the server keeps the first values it sees for each session.
     const d = events.length ? c.device : undefined;
-    return JSON.stringify({ k: this.key, v: vid, fs: c.firstSeen ?? undefined, t: Date.now(), tz: c.tz, d, rs, e: events }) + "\n";
+    return JSON.stringify({ k: this.key, v: vid, fs: c.firstSeen ?? undefined, t: Date.now(), tz: c.tz, a: c.app, d, rs, e: events }) + "\n";
   }
 
   /** Events of the first queued visitor (a reset() can change the visitor mid-queue). */

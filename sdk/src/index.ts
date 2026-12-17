@@ -2,6 +2,7 @@ import { Tracker } from "./tracker";
 import type { InsightFlowOptions, Props } from "./types";
 
 export type { InsightFlowOptions, Props, TrackedEvent } from "./types";
+export type { AppOptions } from "./page";
 
 const tracker = new Tracker();
 
@@ -12,6 +13,8 @@ const InsightFlow = {
   track: (event: string, props?: Props) => tracker.track(event, props),
   /** Associate the visitor with your own user id (authenticated retention, cross-device). */
   identify: (userId: string, traits?: Props) => tracker.identify(userId, traits),
+  /** Report an error your code caught itself. */
+  captureError: (error: unknown, props?: Props) => tracker.captureError(error, props),
   /** Manually record a pageview (SPA route changes are detected automatically). */
   page: (props?: Props) => tracker.page(props),
   /** Grant or revoke consent. With requireConsent, nothing is stored or sent until granted. */

@@ -1,0 +1,95 @@
+name: React Native SDK
+
+on:
+  push:
+    branches: [main, apps, apps-rn]
+    paths: [sdks/react-native/**, examples/react-native/**, sdk/**, e2e/apps/**, .github/workflows/sdk-react-native.yml, .github/actions/server/**]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: react-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci --prefix sdk --no-audit --no-fund && npm run build --prefix sdk
+      - run: npm ci --no-audit --no-fund && npm run typecheck && npm test && npm run build
+        working-directory: sdks/react-native
+
+  android:
+    name: Android, ${{ matrix.app.name }}
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          - { name: React Navigation, id: bare, kind: bare, args: "", screens: "Home,Product,Cart" }
+          - { name: Expo Router, id: expo, kind: expo, args: "", screens: "/,/product/[id],/cart" }
+          - { name: React Native 0.81 old architecture, id: old, kind: bare, args: "--version 0.81.5 --old-architecture yes", screens: "Home,Product,Cart" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/server
+        with:
+          device-host: http://10.0.2.2:5190
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build the SDK and create the app
+        run: |
+          npm ci --prefix sdks/react-native --no-audit --no-fund
+          (cd sdks/react-native && npm run build)
+          node examples/react-native/create.mjs ${{ matrix.app.kind }} "$RUNNER_TEMP/CornerShop" ${{ matrix.app.args }}
+      - name: Native project (Expo)
+        if: matrix.app.kind == 'expo'
+        run: npx expo prebuild --platform android --no-install
+        working-directory: ${{ runner.temp }}/CornerShop
+      - name: Build the release app
+        run: |
+          cd "$RUNNER_TEMP/CornerShop/android"
+          ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon -q
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/app.apk"
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Play the scenario
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash e2e/apps/ci-android.sh "$RUNNER_TEMP/app.apk" react-native-${{ matrix.app.id }}
+      - name: Check what arrived
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test -c playwright.apps.config.ts
+        working-directory: e2e
+        env:
+          IF_PLATFORM: android
+          IF_FRAMEWORK: react-native
+          IF_PICTURES: elements
+          IF_SCREENS: ${{ matrix.app.screens }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: react-native-${{ matrix.app.id }}
+          path: |
+            e2e/test-results/
+            ${{ runner.temp }}/server.log

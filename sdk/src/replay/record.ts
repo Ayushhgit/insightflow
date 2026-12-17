@@ -17,6 +17,7 @@ import {
   type SElement,
   type SNode,
 } from "./types";
+import { LocalAssets } from "./assets";
 
 export interface RecordOptions {
   emit: (event: ReplayEvent) => void;
@@ -28,6 +29,10 @@ export interface RecordOptions {
   maskAllInputs?: boolean;
   pointerSampleMs?: number;
   scrollThrottleMs?: number;
+  /** Address of the current page (default: origin + pathname). */
+  href?: () => string;
+  /** The page belongs to an app: files only this device has are recorded with the page instead of by address. */
+  insideApp?: boolean;
 }
 
 export interface Recorder {
@@ -60,6 +65,7 @@ export function record(opts: RecordOptions): Recorder {
   const maskAllInputs = opts.maskAllInputs !== false;
   const pointerSampleMs = opts.pointerSampleMs ?? 50;
   const scrollThrottleMs = opts.scrollThrottleMs ?? 150;
+  const local = opts.insideApp ? new LocalAssets() : null;
 
   let ids = new WeakMap<Node, number>();
   let nextId = 1;
@@ -125,15 +131,33 @@ export function record(opts: RecordOptions): Recorder {
       })
       .join(", ");
   const absCss = (css: string, base: string = doc.baseURI) =>
-    css.replace(/url\(\s*(['"]?)([^'")]*)\1\s*\)/g, (_m, q: string, u: string) => `url(${q}${abs(u, base)}${q})`);
+    css.replace(/url\(\s*(['"]?)([^'")]*)\1\s*\)/g, (_m, q: string, u: string) => {
+      const full = abs(u, base);
+      return local?.isLocal(full) ? 'url("")' : `url(${q}${full}${q})`;
+    });
+
+  /** A file inside the app: an image is added to the recording as soon as it is loaded, other addresses are dropped. */
+  const localUrl = (el: Element, attr: string, url: string): string | null => {
+    if (el.tagName === "A") return "#";
+    if (el.tagName !== "IMG" || attr !== "src") return null;
+    const now = local!.image(url, (data) => {
+      const id = ids.get(el);
+      if (id !== undefined && el.isConnected && abs(el.getAttribute("src") || "") === url) emit(EventType.Mutation, { r: [], a: [], t: [], at: [{ id, k: "src", v: data }] });
+    });
+    return now || null;
+  };
 
   /** Sanitised attribute value, or null to drop the attribute. */
   const attrValue = (el: Element, name: string, value: string): string | null => {
     const n = name.toLowerCase();
     if (n.startsWith("on")) return null;
     if (n === "value" && isFormControl(el) && !isCheckable(el)) return valueMasked(el) ? maskValue(value) : value;
-    if (URL_ATTRS.has(n)) return /^\s*javascript:/i.test(value) ? null : abs(value);
-    if (n === "srcset") return absSrcset(value);
+    if (URL_ATTRS.has(n)) {
+      if (/^\s*javascript:/i.test(value)) return null;
+      const url = abs(value);
+      return local?.isLocal(url) ? localUrl(el, n, url) : url;
+    }
+    if (n === "srcset") return local ? null : absSrcset(value);
     if (n === "style") return absCss(value);
     return value;
   };
@@ -217,6 +241,16 @@ export function record(opts: RecordOptions): Recorder {
         const media = el.getAttribute("media");
         return { id: node.id, t: 1, g: "style", a: media ? { media } : {}, c: [], css };
       }
+      const href = abs(el.getAttribute("href") || "");
+      if (local?.isLocal(href)) {
+        // The browser does not let the page read this one (file:// files count as foreign to each other).
+        const text = (css: string) => absCss(css, href);
+        const now = local.css(href, (late) => {
+          const id = ids.get(el);
+          if (id !== undefined) emit(EventType.Style, { id, css: text(late) });
+        });
+        return { id: node.id, t: 1, g: "style", a: {}, c: [], css: text(now ?? "") };
+      }
     }
 
     for (const attr of Array.from(el.attributes)) {
@@ -248,7 +282,7 @@ export function record(opts: RecordOptions): Recorder {
     ids = new WeakMap();
     converted = new WeakSet();
     pendingPointer.length = 0;
-    emit(EventType.Meta, { v: FORMAT_VERSION, href: location.origin + location.pathname, width: win.innerWidth, height: win.innerHeight });
+    emit(EventType.Meta, { v: FORMAT_VERSION, href: opts.href?.() ?? location.origin + location.pathname, width: win.innerWidth, height: win.innerHeight });
     const node = serialize(doc) as SNode & { t: 9 };
     emit(EventType.Snapshot, { node, scroll: [Math.round(win.scrollX), Math.round(win.scrollY)] });
   };

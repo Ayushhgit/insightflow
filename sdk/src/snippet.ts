@@ -1,7 +1,8 @@
 /**
  * Script-tag entry (dist/tracker.js):
  *   <script async src="https://api.example.com/tracker.js" data-project-id="PROJECT_KEY"></script>
- * Optional attributes: data-api-host, data-replay="false", data-require-consent="true", data-debug="true".
+ * Optional attributes: data-api-host, data-replay="false", data-require-consent="true", data-debug="true", and inside an
+ * app (Electron, Tauri, Capacitor, Cordova) data-app-id and data-app-version.
  * Calls made before load can be queued: window.insightflowq = [["track", "signup", {...}]].
  */
 import InsightFlow from "./index";
@@ -40,6 +41,7 @@ declare global {
       requireConsent: attr("require-consent") === "true",
       respectDoNotTrack: attr("respect-dnt") === "true",
       debug: attr("debug") === "true",
+      app: attr("app-id") ? { id: attr("app-id"), version: attr("app-version"), build: attr("app-build") } : undefined,
     });
   }
   queued.forEach(run);

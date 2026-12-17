@@ -1,4 +1,6 @@
 import { collectDevice, collectHints, type DeviceInfo } from "./device";
+import { addressOf, hidePaths, pagePath, pageUrl, setUpPage, type AppInfo } from "./page";
+import { VERSION } from "./version";
 import { onCLS, onFCP, onINP, onLCP, onTTFB, type Metric } from "web-vitals";
 import {
   ALWAYS_BLOCK,
@@ -27,6 +29,8 @@ const QUICKBACK_MS = 10_000;
 const MOVE_SAMPLE_MS = 100;
 const MOVE_FLUSH_MS = 5000;
 const MAX_ERRORS_PER_MESSAGE = 5;
+/** Set once per window of an app, so a page change inside it is not taken for another start. */
+const OPENED_KEY = "if_opened";
 /** Project settings arrive with every upload; a cached copy younger than this is used at page load. */
 const CONFIG_TTL_MS = 24 * 60 * 60_000;
 
@@ -98,12 +102,15 @@ export class Tracker {
   private forms = new Map<string, { started: boolean; submitted: boolean; path: string }>();
   private cleanup: Array<() => void> = [];
   private consent: boolean | null = null;
+  /** Set when the page runs inside an app. */
+  private app: AppInfo | null = null;
 
   /** Initialise the tracker. Safe to call once; subsequent calls are ignored. */
   init(options: InsightFlowOptions): void {
     if (this.opts) return;
     if (typeof window === "undefined" || !options?.projectId) return;
     this.opts = options;
+    this.app = setUpPage(options.app, VERSION);
     this.cfg = resolve(options, {});
     const stored = this.store.get("consent");
     this.consent = stored === null ? null : stored === "1";
@@ -167,6 +174,8 @@ export class Tracker {
     const identity = this.identity;
     // Device details: the cheap part now, the WebGL probe and client hints once the page is idle.
     const device: DeviceInfo = collectDevice(false);
+    const app = this.app ?? undefined;
+    if (app?.pl === "android" || app?.pl === "ios") device.ff = Math.min(screen.width, screen.height) >= 600 ? "tablet" : "phone";
     const later = () => {
       Object.assign(device, collectDevice(true));
       void collectHints().then((h) => Object.assign(device, h));
@@ -179,13 +188,14 @@ export class Tracker {
       this.cfg.projectId,
       this.store,
       this.cfg.debug,
-      () => ({ firstSeen: identity.firstSeen, tz, device: { ...device, vn: identity.visitNumber } }),
+      () => ({ firstSeen: identity.firstSeen, tz, app, device: { ...device, vn: identity.visitNumber } }),
       this.onUpload,
     );
     this.transport.start();
     this.started = true;
     this.identity.touch();
     this.installListeners();
+    if (this.app) this.appOpened(this.firstPageOfWindow());
     if (this.cfg.capturePageViews) this.startPage();
     if (this.cfg.capturePerformance) this.capturePerformance();
     this.maybeStartReplay();
@@ -193,6 +203,22 @@ export class Tracker {
     this.pending = [];
     queued.forEach((fn) => fn());
     void this.transport.flush(); // send the landing pageview right away
+  }
+
+  // ------------------------------------------------------------------ inside an app
+
+  private firstPageOfWindow(): boolean {
+    try {
+      if (sessionStorage.getItem(OPENED_KEY)) return false;
+      sessionStorage.setItem(OPENED_KEY, "1");
+    } catch {
+      /* storage blocked: every page counts as a start */
+    }
+    return true;
+  }
+
+  private appOpened(cold: boolean): void {
+    this.emit("$app_open", { cold });
   }
 
   // ------------------------------------------------------------------ public API
@@ -208,6 +234,13 @@ export class Tracker {
       this.identity!.identify(String(userId));
       this.emit("$identify", traits);
     });
+  }
+
+  /** Report an error the page caught itself. */
+  captureError(error: unknown, props?: Props): void {
+    const e = error instanceof Error ? error : null;
+    const message = e ? `${e.name}: ${e.message}` : `Error: ${String(error).slice(0, 300)}`;
+    this.whenReady(() => this.emit("$exception", { ...props, message: hidePaths(message).slice(0, 500), source: "", stack: hidePaths(e?.stack ?? "").slice(0, 2000), fatal: false }));
   }
 
   /** Manually record a pageview (for custom routers; automatic SPA detection is on by default). */
@@ -280,7 +313,7 @@ export class Tracker {
       session_id: sessionId,
       pageview_id: this.cur?.id,
       user_id: this.identity.userId ?? undefined,
-      url: redactUrl(location.href),
+      url: pageUrl(),
       viewport_w: window.innerWidth,
       viewport_h: window.innerHeight,
       doc_w: ds.w,
@@ -304,18 +337,18 @@ export class Tracker {
 
   private startPage(props?: Props): void {
     const now = Date.now();
-    this.cur = { id: shortId(), path: location.pathname, href: location.href, start: now, engagedMs: 0, reportedMs: 0, maxScroll: scrollPct(), left: false };
+    this.cur = { id: shortId(), path: pagePath(), href: location.href, start: now, engagedMs: 0, reportedMs: 0, maxScroll: scrollPct(), left: false };
     this.lastInput = now;
     this.lastTick = now;
     this.lastHeartbeat = now;
     // Quick-back: A → B → A where B lasted under 10s.
     const [b, a] = [this.prevPages[this.prevPages.length - 1], this.prevPages[this.prevPages.length - 2]];
-    if (a && b && a.path === location.pathname && b.end - b.start < QUICKBACK_MS) {
+    if (a && b && a.path === this.cur.path && b.end - b.start < QUICKBACK_MS) {
       this.emit("$quickback", { from: b.path, dwell_ms: b.end - b.start });
     }
     // First pageview: the document referrer. SPA pageviews: the previous in-app page.
     const prev = this.prevPages[this.prevPages.length - 1];
-    const referrer = prev ? location.origin + prev.path : redactUrl(document.referrer || "");
+    const referrer = prev ? addressOf(prev.path) : this.app ? "" : redactUrl(document.referrer || "");
     this.emit("$pageview", props, { referrer });
     this.identity?.markSeen();
   }
@@ -410,10 +443,12 @@ export class Tracker {
     this.on(document, "visibilitychange", () => {
       if (document.visibilityState === "hidden") {
         this.heartbeat();
+        if (this.app) this.emit("$app_background");
         this.transport?.flushOnUnload();
       } else {
         this.lastInput = Date.now();
         this.lastTick = Date.now();
+        if (this.app) this.appOpened(false);
       }
     });
     this.on(window, "pagehide", () => {
@@ -464,7 +499,7 @@ export class Tracker {
     const text = isSensitiveField(el) ? "" : labelFor(el, this.cfg.maskAllText, this.cfg.maskSelectors);
     const props = {
       x: Math.round(e.pageX), y: Math.round(e.pageY), ex: +ex.toFixed(4), ey: +ey.toFixed(4),
-      selector, text, tag: el.tagName.toLowerCase(), href: el instanceof HTMLAnchorElement ? redactUrl(el.href) : undefined,
+      selector, text, tag: el.tagName.toLowerCase(), href: el instanceof HTMLAnchorElement && /^https?:/.test(el.href) ? redactUrl(el.href) : undefined,
     };
     this.emit("$click", props);
     this.detectRage(e, el, props);
@@ -516,7 +551,7 @@ export class Tracker {
       const form = t?.closest?.("form");
       if (!form || matchesAny(form, [ALWAYS_BLOCK, ...this.cfg.blockSelectors])) return;
       const id = formId(form as HTMLFormElement);
-      const st = this.forms.get(id) ?? { started: false, submitted: false, path: location.pathname };
+      const st = this.forms.get(id) ?? { started: false, submitted: false, path: pagePath() };
       if (!st.started) {
         st.started = true;
         this.forms.set(id, st);
@@ -527,7 +562,7 @@ export class Tracker {
       const form = e.target as HTMLFormElement | null;
       if (!form || form.tagName !== "FORM") return;
       const id = formId(form);
-      const st = this.forms.get(id) ?? { started: true, submitted: false, path: location.pathname };
+      const st = this.forms.get(id) ?? { started: true, submitted: false, path: pagePath() };
       st.submitted = true;
       this.forms.set(id, st);
       this.emit("$form_submit", { form: id });
@@ -541,7 +576,7 @@ export class Tracker {
         const tag = target.tagName.toLowerCase();
         if (["img", "script", "link", "video", "audio", "source", "iframe"].includes(tag)) {
           const url = (target as HTMLImageElement).src || (target as HTMLLinkElement).href || "";
-          this.emit("$resource_error", { url: redactUrl(url).slice(0, 1000), resource_type: tag });
+          this.emit("$resource_error", { url: hidePaths(redactUrl(url)).slice(0, 1000), resource_type: tag });
         }
         return;
       }
@@ -558,7 +593,7 @@ export class Tracker {
       const timing = performance.getEntriesByName?.(url)[0] as (PerformanceEntry & { responseStatus?: number }) | undefined;
       if (timing?.responseStatus && timing.responseStatus < 400) continue;
       seen.add(url);
-      this.emit("$resource_error", { url: redactUrl(url).slice(0, 1000), resource_type: "img" });
+      this.emit("$resource_error", { url: hidePaths(redactUrl(url)).slice(0, 1000), resource_type: "img" });
     }
     this.on(window, "unhandledrejection", (e: PromiseRejectionEvent) => {
       const r = e.reason;
@@ -572,7 +607,13 @@ export class Tracker {
     const n = (this.errorCounts.get(key) ?? 0) + 1;
     this.errorCounts.set(key, n);
     if (n > MAX_ERRORS_PER_MESSAGE) return;
-    this.emit("$exception", { message: message.slice(0, 500), source: source ? redactUrl(source).slice(0, 500) : "", lineno, colno, stack: stack?.slice(0, 2000) });
+    this.emit("$exception", {
+      message: hidePaths(message).slice(0, 500),
+      source: source ? hidePaths(redactUrl(source)).slice(0, 500) : "",
+      lineno,
+      colno,
+      stack: stack && hidePaths(stack).slice(0, 2000),
+    });
   }
 
   private capturePerformance(): void {
@@ -618,6 +659,8 @@ export class Tracker {
         maskAllText: this.cfg.maskAllText,
         maskSelectors: this.cfg.maskSelectors,
         blockSelectors: this.cfg.blockSelectors,
+        href: () => addressOf(pagePath()),
+        insideApp: this.app !== null,
         debug: this.cfg.debug,
       });
     };

@@ -30,12 +30,13 @@ runs:
       run: |
         printf 'JWT_SECRET=%s\nPEPPER=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > app/.dev.vars
         cd app
-        nohup npx cf dev -- --port 5190 --strictPort > "$RUNNER_TEMP/server.log" 2>&1 &
+        # On all addresses: an emulator reaches this machine over IPv4 only, where "localhost" may not listen.
+        nohup npx cf dev -- --host --port 5190 --strictPort > "$RUNNER_TEMP/server.log" 2>&1 &
         for i in $(seq 1 90); do
-          curl -sf http://localhost:5190/api/health > /dev/null && break
+          curl -sf http://127.0.0.1:5190/api/health > /dev/null && break
           sleep 2
         done
-        curl -sf http://localhost:5190/api/health || { cat "$RUNNER_TEMP/server.log"; exit 1; }
+        curl -sf http://127.0.0.1:5190/api/health || { cat "$RUNNER_TEMP/server.log"; exit 1; }
     - name: Create an account and an app project
       shell: bash
       run: node e2e/apps/setup.mjs --device-host "${{ inputs.device-host }}" --id "${{ inputs.app-id }}"
