@@ -52,6 +52,26 @@ describe("drawing", () => {
     expect(textIn(p.children)).toBe("Filter coffee");
   });
 
+  it("draws what is inside views that Android left out on the old architecture", () => {
+    const s = new Screen(
+      host(
+        "RCTView",
+        null,
+        { pointerEvents: "box-none" },
+        app(
+          host("RCTView", null, { style: { flex: 1 } }, host("RCTText", [20, 120, 200, 22], null, "Filter coffee")),
+          createElement(InsightFlowBlock, null, host("RCTView", null, { style: { padding: 8 } }, host("RCTText", [20, 200, 300, 40], null, "IBAN DE12"))),
+        ),
+      ),
+    );
+    const p = draw(s);
+    expect([p.width, p.height]).toEqual([412, 915]);
+    expect(textIn(p.children).trim()).toBe("Filter coffee");
+    const box = all(p.children).find((e) => e.a.style?.includes("left:20px;top:200px;width:300px;height:40px;"));
+    expect(box?.c).toEqual([]);
+    expect(draw(new Screen(host("RCTView", null, null)))).toBeNull();
+  });
+
   it("never draws typed text, and hides masked and blocked content", () => {
     const s = new Screen(
       app(
