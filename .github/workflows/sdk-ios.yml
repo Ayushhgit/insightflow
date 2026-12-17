@@ -42,8 +42,12 @@ jobs:
         run: pod lib lint InsightFlow.podspec --allow-warnings
 
   app:
-    name: Corner Shop on a simulator
-    runs-on: xcode-27
+    name: Corner Shop, ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
@@ -91,7 +95,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ios
+          name: ios-${{ matrix.os }}
           path: |
             e2e/test-results/
             ${{ runner.temp }}/server.log
