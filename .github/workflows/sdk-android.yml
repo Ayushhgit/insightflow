@@ -24,7 +24,7 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v6
       - name: Unit tests and lint
-        run: ./gradlew :insightflow-android:testReleaseUnitTest :insightflow-android:lintRelease
+        run: ./gradlew :insightflow-android:testDebugUnitTest :insightflow-android:lintRelease
         working-directory: sdks/android
       - name: Publish to app/public/maven
         run: |
