@@ -171,6 +171,26 @@ describe("Tracker", () => {
     expect(rage[0].pr.text).toBe("Buy now");
   });
 
+  it("reports a click as dead only when nothing happened, however fast the page responds", async () => {
+    const { events } = setup();
+    document.body.innerHTML = `<p id="count">0</p><button id="add">Add to cart</button><button id="guide">Size guide</button>`;
+    document.getElementById("add")!.addEventListener("click", () => (document.getElementById("count")!.textContent = "1"));
+    const t = new Tracker();
+    t.init({ projectId: "if_test", apiHost: "https://api.test" });
+    await started(t);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    for (const id of ["add", "guide"]) {
+      document.getElementById(id)!.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 10, clientY: 10 }));
+      await Promise.resolve(); // the page's change is observed in a microtask
+      vi.advanceTimersByTime(1500);
+    }
+    vi.useRealTimers();
+    await vi.waitFor(async () => {
+      await t.flush();
+      expect(events().filter((e) => e.n === "$deadclick").map((e) => e.pr.text)).toEqual(["Size guide"]);
+    });
+  });
+
   it("requireConsent sends nothing about the visitor until consent is granted", async () => {
     const { uploads, events } = setup();
     const t = new Tracker();

@@ -549,7 +549,8 @@ export class Tracker {
     const t = Date.now();
     const href = location.href;
     setTimeout(() => {
-      const responded = this.lastMutation > t || this.lastUrlChange > t || location.href !== href || this.lastScrollAt > t + 50 || this.lastSelection > t + 100 || document.visibilityState === "hidden";
+      // Most pages respond within the same millisecond, hence >=.
+      const responded = this.lastMutation >= t || this.lastUrlChange >= t || location.href !== href || this.lastScrollAt > t + 50 || this.lastSelection > t + 100 || document.visibilityState === "hidden";
       if (!responded) this.emit("$deadclick", props);
     }, DEAD_CLICK_MS);
   }

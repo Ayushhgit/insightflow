@@ -15,8 +15,8 @@ export interface AppOptions {
   /** electron, tauri, capacitor, cordova… Detected when left out. */
   framework?: string;
   /**
-   * When the app's process started, in milliseconds since 1970 (Electron: `process.getCreationTime()` in the preload
-   * script). The start time then counts from there; without it, from the moment the window began to load.
+   * When the app was started, in milliseconds since 1970 (Electron: `process.getCreationTime()` in the main process). The
+   * start time then counts from there; without it, from the moment the window began to load.
    */
   startedAt?: number;
 }
