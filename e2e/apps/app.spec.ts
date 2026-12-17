@@ -63,6 +63,7 @@ test("one person, one visit, across a restart of the app", async () => {
   expect(sessions.map((s) => s.id), "a restart within 30 minutes continues the session").toHaveLength(1);
   expect(rec.nw).toBe(1);
   expect(rec.dx?.vn ?? 1).toBe(1);
+  expect(log[0].event, "opening the app comes before the first screen").toBe("$app_open");
   const opens = named("$app_open").map((e) => e.props?.cold);
   expect(opens.filter((c) => c === true), "two cold starts").toHaveLength(2);
   expect(opens.filter((c) => c === false).length, "one return from the background").toBeGreaterThanOrEqual(1);

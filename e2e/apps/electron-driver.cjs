@@ -14,7 +14,16 @@ async function play(win) {
   page.on("render-process-gone", (_e, d) => console.log(`the window's process is gone: ${d.reason}`));
   let n = part === "first" ? 0 : 50;
   const shot = async (name) => {
-    if (shots) writeFileSync(path.join(shots, `${String(++n).padStart(2, "0")}-${name}.png`), (await page.capturePage()).toPNG());
+    if (!shots) return;
+    const file = path.join(shots, `${String(++n).padStart(2, "0")}-${name}.png`);
+    for (let i = 0; i < 5; i++) {
+      try {
+        return writeFileSync(file, (await page.capturePage()).toPNG());
+      } catch (e) {
+        console.log(`no picture yet: ${e.message}`); // without a graphics card, Chromium sometimes has none ready
+        await wait(500);
+      }
+    }
   };
   const place = async (id) => {
     for (let i = 0; i < 100; i++) {
