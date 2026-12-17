@@ -58,7 +58,7 @@ final class Covers {
   private void visit(View view) {
     if (view.getVisibility() != View.VISIBLE) return;
     if (Privacy.isHidden(view)) {
-      cover(view, solid);
+      coverAll(view);
     } else if (view instanceof TextView) {
       visitText((TextView) view);
     } else if (view instanceof WebView) {
@@ -79,6 +79,17 @@ final class Covers {
     boolean input = Privacy.isInput(view);
     if (text || Privacy.isPassword(view) || (inputs && input && view.length() > 0)) cover(view, solid);
     else if (input && view.isFocused()) cover(view, restless);
+  }
+
+  /** Covers a view and, if its parent lets it draw outside of itself, the views in it that may do so. */
+  private void coverAll(View view) {
+    cover(view, solid);
+    boolean clipped = !(view.getParent() instanceof ViewGroup) || ((ViewGroup) view.getParent()).getClipChildren();
+    if (clipped || !(view instanceof ViewGroup)) return;
+    ViewGroup group = (ViewGroup) view;
+    for (int i = 0; i < group.getChildCount(); i++) {
+      if (group.getChildAt(i).getVisibility() == View.VISIBLE) coverAll(group.getChildAt(i));
+    }
   }
 
   private void cover(View view, Set<Rect> areas) {

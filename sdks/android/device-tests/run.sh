@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Runs the device tests on the emulator that is open, and keeps what they reported and every picture they caused.
+# Usage: run.sh <folder for the results>, after ./gradlew -p device-tests assembleDebug assembleDebugAndroidTest
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+out=$1
+app=dev.insightflow.devicetests
+mkdir -p "$out"
+bash "$here/settle.sh"
+adb install -r "$here/build/outputs/apk/debug/insightflow-device-tests-debug.apk" || exit 1
+adb install -r "$here/build/outputs/apk/androidTest/debug/insightflow-device-tests-debug-androidTest.apk" || exit 1
+adb shell settings put secure show_ime_with_hard_keyboard 1
+adb logcat -c || true
+adb shell am instrument -w $app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt"
+adb logcat -d -v time > "$out/logcat.txt"
+adb pull "/sdcard/Android/data/$app/files/pictures" "$out/pictures" > /dev/null
+grep -q "^OK (" "$out/tests.txt"

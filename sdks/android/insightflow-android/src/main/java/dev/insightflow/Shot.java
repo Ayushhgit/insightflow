@@ -72,6 +72,9 @@ final class Shot {
   final boolean stretched;
   /** Something went wrong on the way, so nobody can say whether everything is covered. */
   volatile boolean spoiled;
+  /** How often {@link #look} was needed, and how long the main thread was busy with it at most. */
+  private int looks;
+  private long longestNs;
 
   /** @param roots visible windows from back to front; the first is the activity's */
   Shot(String url, List<View> roots, Settings settings, boolean stretched) {
@@ -87,6 +90,7 @@ final class Shot {
 
   /** Finds what has to be covered right now, in addition to what was found before. Main thread only. */
   void look() {
+    long start = System.nanoTime();
     try {
       for (Layer layer : layers) {
         if (!layer.secret && layer.root.isAttachedToWindow()) layer.covers.look(layer.root, isCopied(layer));
@@ -95,6 +99,13 @@ final class Shot {
       spoiled = true;
       Log.failed("looking for what to cover", t);
     }
+    looks++;
+    longestNs = Math.max(longestNs, System.nanoTime() - start);
+  }
+
+  /** For developers who want to know what pictures cost: "3 looks of up to 420 µs". */
+  String looks() {
+    return looks + " looks of up to " + longestNs / 1000 + " µs";
   }
 
   /** Whether the window's pixels are copied from the screen. Otherwise its views are drawn into the picture. */

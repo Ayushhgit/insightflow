@@ -48,7 +48,7 @@ public final class InsightFlow {
   /**
    * Starts the SDK. The best place is {@link Application#onCreate}. A second call does nothing.
    *
-   * @param projectId the key from the project's settings, such as {@code if_…}
+   * @param projectId the key shown in the dashboard under Settings → App, such as {@code if_…}
    * @param apiHost address of your InsightFlow server, such as {@code https://insights.example.com}
    */
   public static void start(@NonNull Context context, @NonNull String projectId, @NonNull String apiHost,

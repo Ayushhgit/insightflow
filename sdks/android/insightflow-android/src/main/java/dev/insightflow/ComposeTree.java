@@ -2,6 +2,8 @@ package dev.insightflow;
 
 import android.graphics.Rect;
 import android.view.View;
+import androidx.compose.ui.layout.LayoutCoordinatesKt;
+import androidx.compose.ui.layout.ModifierInfo;
 import androidx.compose.ui.node.RootForTest;
 import androidx.compose.ui.semantics.SemanticsActions;
 import androidx.compose.ui.semantics.SemanticsConfiguration;
@@ -67,7 +69,7 @@ final class ComposeTree {
   private static void cover(SemanticsNode node, Covers covers) {
     SemanticsConfiguration config = node.getConfig();
     if (isHidden(config) || config.contains(IS.getPassword())) {
-      covers.add(window(node));
+      coverAll(node, covers);
       return;
     }
     if (isInput(config)) {
@@ -84,8 +86,24 @@ final class ComposeTree {
     for (int i = 0; i < children.size(); i++) cover(children.get(i), covers);
   }
 
+  /** Covers a node and everything in it, because in Compose children may be drawn outside of their parent. */
+  private static void coverAll(SemanticsNode node, Covers covers) {
+    covers.add(window(node));
+    if (node.getConfig().isMergingSemanticsOfDescendants()) {
+      // A node that can be tapped is only as large as what reacts. With testTag(…).background(…).padding(…).clickable(…),
+      // the tag is meant for more than that, so what the outermost modifier takes up is covered too.
+      List<ModifierInfo> modifiers = node.getLayoutInfo().getModifierInfo();
+      if (!modifiers.isEmpty()) covers.add(pixels(LayoutCoordinatesKt.boundsInWindow(modifiers.get(0).getCoordinates())));
+    }
+    List<SemanticsNode> children = node.getChildren();
+    for (int i = 0; i < children.size(); i++) coverAll(children.get(i), covers);
+  }
+
   private static Rect window(SemanticsNode node) {
-    androidx.compose.ui.geometry.Rect r = node.getBoundsInWindow();
+    return pixels(node.getBoundsInWindow());
+  }
+
+  private static Rect pixels(androidx.compose.ui.geometry.Rect r) {
     return new Rect((int) Math.floor(r.getLeft()), (int) Math.floor(r.getTop()),
         (int) Math.ceil(r.getRight()), (int) Math.ceil(r.getBottom()));
   }

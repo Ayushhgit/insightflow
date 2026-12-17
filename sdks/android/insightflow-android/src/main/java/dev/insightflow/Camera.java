@@ -1,6 +1,5 @@
 package dev.insightflow;
 
-import android.annotation.TargetApi;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.Build;
@@ -8,6 +7,7 @@ import android.os.Handler;
 import android.os.SystemClock;
 import android.view.PixelCopy;
 import android.view.View;
+import androidx.annotation.RequiresApi;
 import java.util.List;
 
 /**
@@ -116,12 +116,12 @@ final class Camera {
     }
   }
 
-  @TargetApi(26)
+  @RequiresApi(26)
   private void copyWindow(final Shot shot, Shot.Layer layer, final int index) {
     PixelCopy.request(layer.window, layer.bitmap, status -> copied(shot, index, status == PixelCopy.SUCCESS), worker.handler());
   }
 
-  @TargetApi(34)
+  @RequiresApi(34)
   private void copyPopup(final Shot shot, Shot.Layer layer, final int index) {
     PixelCopy.request(PixelCopy.Request.Builder.ofWindow(layer.root).setDestinationBitmap(layer.bitmap).build(),
         job -> worker.post(job), copy -> copied(shot, index, copy.getStatus() == PixelCopy.SUCCESS));
@@ -134,6 +134,7 @@ final class Camera {
 
   private void finish(final Shot shot) {
     shot.look();
+    Log.d("picture of " + shot.url + ": " + shot.looks() + ", drawing " + drawMs + " ms");
     worker.post(() -> {
       try {
         if (!shot.spoiled) result.onTaken(shot);

@@ -30,7 +30,7 @@ dependencies {
 ```
 
 **3.** In `AndroidManifest.xml`, inside `<application>`, say where to send what is recorded. Both values are in the dashboard
-under **Settings → Tracking**:
+under **Settings → App**:
 
 ```xml
 <meta-data android:name="dev.insightflow.PROJECT_ID" android:value="if_your_key" />
@@ -191,8 +191,14 @@ What the dashboard's project settings switch off stays off, whatever the app say
 
 ## In this folder
 
-`insightflow-android` is the library, `consumer` a minimal app that uses the published one. The example app is in
-[examples/android](../../examples/android), the protocol in [docs/app-protocol.md](../../docs/app-protocol.md).
+| | |
+|---|---|
+| `insightflow-android` | the library |
+| `consumer` | a minimal app in Java that gets the published library from a server |
+| `device-tests` | tests that need a real Android: what pictures show, what a finger hits, what becomes of screens |
+
+The example app is in [examples/android](../../examples/android), the protocol in
+[docs/app-protocol.md](../../docs/app-protocol.md). To try and to publish the library:
 
 ```bash
 ./gradlew :insightflow-android:testDebugUnitTest

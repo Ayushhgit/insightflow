@@ -1,6 +1,5 @@
 package dev.insightflow;
 
-import android.annotation.TargetApi;
 import android.view.ActionMode;
 import android.view.KeyEvent;
 import android.view.KeyboardShortcutGroup;
@@ -12,6 +11,7 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
+import androidx.annotation.RequiresApi;
 import java.util.List;
 
 /** Sees the touches of a window before the app does, and passes everything on unchanged. */
@@ -126,7 +126,7 @@ final class TouchCallback implements Window.Callback {
   }
 
   @Override
-  @TargetApi(23)
+  @RequiresApi(23)
   public boolean onSearchRequested(SearchEvent event) {
     return app.onSearchRequested(event);
   }
@@ -137,7 +137,7 @@ final class TouchCallback implements Window.Callback {
   }
 
   @Override
-  @TargetApi(23)
+  @RequiresApi(23)
   public ActionMode onWindowStartingActionMode(ActionMode.Callback callback, int type) {
     return app.onWindowStartingActionMode(callback, type);
   }
@@ -153,13 +153,13 @@ final class TouchCallback implements Window.Callback {
   }
 
   @Override
-  @TargetApi(24)
+  @RequiresApi(24)
   public void onProvideKeyboardShortcuts(List<KeyboardShortcutGroup> data, Menu menu, int deviceId) {
     app.onProvideKeyboardShortcuts(data, menu, deviceId);
   }
 
   @Override
-  @TargetApi(26)
+  @RequiresApi(26)
   public void onPointerCaptureChanged(boolean hasCapture) {
     app.onPointerCaptureChanged(hasCapture);
   }
