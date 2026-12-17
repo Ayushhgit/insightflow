@@ -29,16 +29,25 @@ if (existsSync(target)) throw new Error(`${target} exists already`);
 const tarball = path.join(sdk, execSync("npm pack --silent", { cwd: sdk }).toString().trim().split("\n").pop());
 const insightflow = JSON.stringify({ projectId: arg("key", process.env.IF_KEY), host: arg("host", process.env.IF_HOST) });
 
+/** Native libraries follow React Native closely: the last ones made for these older versions. */
+const OLDER = {
+  "0.73": {
+    cli: "12.3.7",
+    libraries: "@react-navigation/native@6 @react-navigation/native-stack@6 react-native-screens@3.29.0 react-native-safe-area-context@4.8.2 react-native-svg@14.1.0 @react-native-async-storage/async-storage@1.21.0",
+  },
+  "0.81": {
+    libraries: "@react-navigation/native@7 @react-navigation/native-stack@7 react-native-screens@~4.16.0 react-native-safe-area-context@~5.6.0 react-native-svg@15.12.1 @react-native-async-storage/async-storage@2",
+  },
+};
+const LATEST = { libraries: "@react-navigation/native@7 @react-navigation/native-stack@7 react-native-screens react-native-safe-area-context react-native-svg @react-native-async-storage/async-storage@2" };
+
 if (kind === "bare") {
   const version = arg("version", "latest");
-  run(`npx --yes @react-native-community/cli@latest init CornerShop --directory "${target}" --version ${version} --package-name dev.insightflow.cornershop --pm npm --skip-git-init --install-pods false`, process.cwd());
+  const { cli = "latest", libraries } = OLDER[version.split(".").slice(0, 2).join(".")] ?? LATEST;
+  run(`npx --yes @react-native-community/cli@${cli} init CornerShop --directory "${target}" --version ${version} --package-name dev.insightflow.cornershop --pm npm --skip-git-init --install-pods false`, process.cwd());
   rmSync(path.join(target, "__tests__"), { recursive: true, force: true });
   cpSync(path.join(here, "bare/App.tsx"), path.join(target, "App.tsx"));
-  // Native libraries follow React Native closely; these are the last ones made for 0.81.
-  const native = /^0\.81\./.test(version)
-    ? "react-native-screens@~4.16.0 react-native-safe-area-context@~5.6.0 react-native-svg@15.12.1"
-    : "react-native-screens react-native-safe-area-context react-native-svg";
-  run(`npm install --legacy-peer-deps --no-audit --no-fund "${tarball}" @react-navigation/native@7 @react-navigation/native-stack@7 ${native} @react-native-async-storage/async-storage@2`);
+  run(`npm install --legacy-peer-deps --no-audit --no-fund "${tarball}" ${libraries}`);
   edit("android/app/build.gradle", [/versionCode \d+/, "versionCode 45"], [/versionName "[^"]*"/, 'versionName "1.2.3"']);
   // The test server speaks plain http. Newer templates have the attribute already.
   const manifest = readFileSync(path.join(target, "android/app/src/main/AndroidManifest.xml"), "utf8");

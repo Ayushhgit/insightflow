@@ -1,0 +1,109 @@
+name: Web tracker in apps
+
+on:
+  push:
+    branches: [main, apps]
+    paths: [sdk/**, examples/web-app/**, e2e/apps/**, .github/workflows/sdk-web-apps.yml, .github/actions/server/**]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IF_PICTURES: elements
+  # The paths "/", "/product/filter-coffee" and "/cart", without the first slash: Git Bash on Windows would turn it into a folder.
+  IF_SCREENS: ",product/filter-coffee,cart"
+
+jobs:
+  electron:
+    name: Electron on ${{ matrix.os.name }}
+    runs-on: ${{ matrix.os.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - { name: Linux, runner: ubuntu-latest, platform: linux }
+          - { name: Windows, runner: windows-latest, platform: windows }
+          - { name: macOS, runner: macos-latest, platform: macos }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/server
+      - name: Create the app
+        run: node examples/web-app/create.mjs electron "$RUNNER_TEMP/CornerShop"
+      - name: Play the scenario
+        run: |
+          play="node e2e/apps/play-electron.mjs $RUNNER_TEMP/CornerShop --shots e2e/test-results/device-electron"
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a $play; else $play; fi
+      - name: Check what arrived
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test -c playwright.apps.config.ts
+        working-directory: e2e
+        env:
+          IF_PLATFORM: ${{ matrix.os.platform }}
+          IF_FRAMEWORK: electron
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: electron-${{ matrix.os.platform }}
+          path: |
+            e2e/test-results/
+            ${{ runner.temp }}/server.log
+
+  capacitor:
+    name: Capacitor on Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/server
+        with:
+          device-host: http://10.0.2.2:5190
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Create and build the app
+        run: |
+          node examples/web-app/create.mjs capacitor "$RUNNER_TEMP/CornerShop"
+          cd "$RUNNER_TEMP/CornerShop/android"
+          ./gradlew assembleDebug --no-daemon -q
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/app.apk"
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Play the scenario
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash e2e/apps/ci-android.sh "$RUNNER_TEMP/app.apk" capacitor
+      - name: Check what arrived
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test -c playwright.apps.config.ts
+        working-directory: e2e
+        env:
+          IF_PLATFORM: android
+          IF_FRAMEWORK: capacitor
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: capacitor-android
+          path: |
+            e2e/test-results/
+            ${{ runner.temp }}/server.log

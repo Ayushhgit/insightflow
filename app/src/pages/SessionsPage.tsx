@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Flame,
   MousePointerClick,
+  OctagonX,
   PlayCircle,
   SlidersHorizontal,
   X,
@@ -19,6 +20,7 @@ import type { Filter, Session } from "@/api/types";
 import type { QueryValue } from "@/api/client";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { useScopedQuery } from "@/hooks/useScopedQuery";
+import { useTerms } from "@/hooks/useTerms";
 import { PageHeader } from "@/components/common/PageHeader";
 import { DataTable } from "@/components/common/DataTable";
 import { DeviceIcon } from "@/components/common/DeviceIcon";
@@ -27,27 +29,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SimpleSelect } from "@/components/ui/select";
-import {
-  channelLabel,
-  eventLabel,
-  fmtDateTime,
-  fmtDuration,
-  fmtInt,
-  fmtRelative,
-  plural,
-  visitorLabel,
-} from "@/lib/format";
+import { channelLabel, eventLabel, fmtDateTime, fmtDuration, fmtInt, fmtRelative, plural, visitorLabel } from "@/lib/format";
+import { modelLabel, osLabel } from "@/lib/device";
+import type { Terms } from "@/lib/terms";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 25;
 const TEXT_PARAMS = ["min_duration", "max_duration", "visited_path", "min_clicks", "event", "visitor_id"] as const;
 type TextParam = (typeof TEXT_PARAMS)[number];
-const BOOL_PARAMS = [
-  { key: "has_replay", label: "Has replay" },
-  { key: "has_rage", label: "Rage clicks" },
-  { key: "has_dead", label: "Dead clicks" },
-  { key: "has_errors", label: "Errors" },
-] as const;
+const BOOL_PARAMS = ["has_replay", "has_rage", "has_dead", "has_errors", "has_crash"] as const;
+type BoolParam = (typeof BOOL_PARAMS)[number];
+const boolLabel = (k: BoolParam, t: Terms): string =>
+  ({ has_replay: "Has replay", has_rage: `Rage ${t.clicks}`, has_dead: `Dead ${t.clicks}`, has_errors: "Errors", has_crash: "Crashed" })[k];
+/** Websites don't crash, and most app SDKs can't tell a tap that did nothing. */
+const boolShown = (k: BoolParam, t: Terms) => k !== (t.kind === "app" ? "has_dead" : "has_crash");
 type SortKey = "start" | "duration" | "clicks" | "errors";
 
 const DEVICES = [
@@ -58,7 +53,7 @@ const DEVICES = [
 ];
 
 /** How each advanced filter reads as a chip. */
-function advancedChip(k: TextParam, v: string): string {
+function advancedChip(k: TextParam, v: string, t: Terms): string {
   switch (k) {
     case "min_duration":
       return `Longer than ${fmtDuration(Number(v))}`;
@@ -67,38 +62,55 @@ function advancedChip(k: TextParam, v: string): string {
     case "visited_path":
       return `Visited ${v}`;
     case "min_clicks":
-      return `At least ${plural(Number(v), "click")}`;
+      return `At least ${plural(Number(v), t.click)}`;
     case "event":
-      return `Did “${eventLabel(v)}”`;
+      return `Did “${eventLabel(v, t.kind)}”`;
     case "visitor_id":
-      return `Visitor ${v.length > 12 ? `${v.slice(0, 12)}…` : v}`;
+      return `${t.Visitor} ${v.length > 12 ? `${v.slice(0, 12)}…` : v}`;
   }
 }
 
 /** Frustration signals as small colored icons with counts; text alternatives in title/aria-label. */
-export function SignalBadges({ s, size = "sm" }: { s: Pick<Session, "rage_clicks" | "dead_clicks" | "errors">; size?: "sm" | "md" }) {
+export function SignalBadges({ s, size = "sm" }: { s: Pick<Session, "rage_clicks" | "dead_clicks" | "errors" | "crashes">; size?: "sm" | "md" }) {
+  const t = useTerms();
   const items = [
-    { n: s.rage_clicks, Icon: Flame, label: "rage click", cls: "text-destructive bg-destructive/10" },
-    { n: s.dead_clicks, Icon: MousePointerClick, label: "dead click", cls: "text-[color-mix(in_oklch,var(--warning)_70%,var(--foreground))] bg-warning/15" },
-    { n: s.errors, Icon: Bug, label: "error", cls: "text-destructive bg-destructive/10" },
+    { n: s.crashes, Icon: OctagonX, label: "crash", many: "crashes", cls: "text-white bg-destructive" },
+    { n: s.rage_clicks, Icon: Flame, label: `rage ${t.click}`, cls: "text-destructive bg-destructive/10" },
+    {
+      n: s.dead_clicks,
+      Icon: MousePointerClick,
+      label: `dead ${t.click}`,
+      cls: "text-[color-mix(in_oklch,var(--warning)_70%,var(--foreground))] bg-warning/15",
+    },
+    { n: s.errors - s.crashes, Icon: Bug, label: "error", cls: "text-destructive bg-destructive/10" },
   ].filter((i) => i.n > 0);
   if (!items.length) return <span className="text-[13px] text-muted-foreground/60">None</span>;
   return (
     <span className={cn("inline-flex gap-1", size === "md" ? "flex-wrap" : "flex-nowrap")}>
-      {items.map(({ n, Icon, label, cls }) => (
+      {items.map(({ n, Icon, label, many, cls }) => (
         <span
           key={label}
-          title={plural(n, label)}
-          aria-label={plural(n, label)}
-          className={cn("inline-flex items-center gap-1 rounded-md font-medium tabular", size === "sm" ? "h-6 px-1.5 text-[12px]" : "h-7 px-2 text-[13px]", cls)}
+          title={plural(n, label, many)}
+          aria-label={plural(n, label, many)}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-md font-medium tabular",
+            size === "sm" ? "h-6 px-1.5 text-[12px]" : "h-7 px-2 text-[13px]",
+            cls,
+          )}
         >
           <Icon className={size === "sm" ? "size-3.5" : "size-4"} aria-hidden />
-          {size === "md" ? plural(n, label) : n}
+          {size === "md" ? plural(n, label, many) : n}
         </span>
       ))}
     </span>
   );
 }
+
+/** What the visit ran on: "Chrome on Android" on a website, "Google Pixel 8, Android 15" in an app. */
+export const deviceLine = (s: Session): string =>
+  (s.app
+    ? [modelLabel(s.device), s.os && osLabel(s.os, s.device, true)].filter(Boolean).join(", ")
+    : [s.browser, s.os].filter(Boolean).join(" on ")) || "Unknown";
 
 function ToggleChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
@@ -118,7 +130,10 @@ function ToggleChip({ on, onClick, children }: { on: boolean; onClick: () => voi
 
 export default function SessionsPage() {
   const { scope, href } = useWorkspace();
+  const t = useTerms();
+  const isApp = t.kind === "app";
   const [params, setParams] = useSearchParams();
+  const toggles = BOOL_PARAMS.filter((k) => boolShown(k, t) || params.get(k) === "true");
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -149,7 +164,7 @@ export default function SessionsPage() {
       const v = params.get(k);
       if (v) out[k] = v;
     }
-    for (const b of BOOL_PARAMS) if (params.get(b.key) === "true") out[b.key] = true;
+    for (const k of BOOL_PARAMS) if (params.get(k) === "true") out[k] = true;
     return out;
   }, [params, page, sort, order]);
 
@@ -161,7 +176,15 @@ export default function SessionsPage() {
   }, [scope, device]);
 
   const q = useQuery({
-    queryKey: ["analytics", "sessions", effectiveScope.projectId, effectiveScope.from, effectiveScope.to, JSON.stringify(effectiveScope.filters), apiParams],
+    queryKey: [
+      "analytics",
+      "sessions",
+      effectiveScope.projectId,
+      effectiveScope.from,
+      effectiveScope.to,
+      JSON.stringify(effectiveScope.filters),
+      apiParams,
+    ],
     queryFn: () => analyticsApi.sessions(effectiveScope, apiParams),
     enabled: !!scope.projectId,
     placeholderData: keepPreviousData,
@@ -173,7 +196,7 @@ export default function SessionsPage() {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const activeAdvanced = TEXT_PARAMS.filter((k) => params.get(k));
   const advancedCount = activeAdvanced.length + (device !== "any" ? 1 : 0);
-  const anyActive = advancedCount > 0 || BOOL_PARAMS.some((b) => params.get(b.key) === "true");
+  const anyActive = advancedCount > 0 || BOOL_PARAMS.some((k) => params.get(k) === "true");
 
   const applyDraft = () =>
     setParam((p) => {
@@ -190,7 +213,7 @@ export default function SessionsPage() {
   const reset = () =>
     setParam((p) => {
       for (const k of TEXT_PARAMS) p.delete(k);
-      for (const b of BOOL_PARAMS) p.delete(b.key);
+      for (const k of BOOL_PARAMS) p.delete(k);
       p.delete("device");
       p.delete("page");
     });
@@ -204,24 +227,27 @@ export default function SessionsPage() {
 
   return (
     <div>
-      <PageHeader title="Sessions" description="Every visit to your site. Open one to watch the replay and see what happened, step by step." />
+      <PageHeader
+        title="Sessions"
+        description={`Every ${isApp ? "use of your app" : "visit to your site"}. Open one to watch the replay and see what happened, step by step.`}
+      />
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        {BOOL_PARAMS.map((b) => {
-          const on = params.get(b.key) === "true";
+        {toggles.map((k) => {
+          const on = params.get(k) === "true";
           return (
             <ToggleChip
-              key={b.key}
+              key={k}
               on={on}
               onClick={() =>
                 setParam((p) => {
-                  if (on) p.delete(b.key);
-                  else p.set(b.key, "true");
+                  if (on) p.delete(k);
+                  else p.set(k, "true");
                   p.delete("page");
                 })
               }
             >
-              {b.label}
+              {boolLabel(k, t)}
             </ToggleChip>
           );
         })}
@@ -247,15 +273,21 @@ export default function SessionsPage() {
                 {field("min_duration", "Longer than (seconds)", { type: "number", min: 0, inputMode: "numeric" })}
                 {field("max_duration", "Shorter than (seconds)", { type: "number", min: 0, inputMode: "numeric" })}
               </div>
-              {field("visited_path", "Visited page", { placeholder: "/checkout" })}
+              {field("visited_path", isApp ? "Saw this screen" : "Visited page", { placeholder: isApp ? "Checkout" : "/checkout" })}
               <div className="grid grid-cols-2 gap-3">
-                {field("min_clicks", "At least this many clicks", { type: "number", min: 0, inputMode: "numeric" })}
+                {field("min_clicks", `At least this many ${t.clicks}`, { type: "number", min: 0, inputMode: "numeric" })}
                 <div className="space-y-1.5">
                   <Label htmlFor="sf-event">Did this event</Label>
-                  <Input id="sf-event" list="sf-event-list" placeholder="signup" value={draft.event ?? ""} onChange={(e) => setDraft({ ...draft, event: e.target.value })} />
+                  <Input
+                    id="sf-event"
+                    list="sf-event-list"
+                    placeholder="signup"
+                    value={draft.event ?? ""}
+                    onChange={(e) => setDraft({ ...draft, event: e.target.value })}
+                  />
                   <datalist id="sf-event-list">
                     {(eventsQ.data?.events ?? []).map((ev) => (
-                      <option key={ev.event} value={ev.event} label={eventLabel(ev.event)} />
+                      <option key={ev.event} value={ev.event} label={eventLabel(ev.event, t.kind)} />
                     ))}
                   </datalist>
                 </div>
@@ -280,7 +312,7 @@ export default function SessionsPage() {
                   ))}
                 </div>
               </div>
-              {field("visitor_id", "Visitor ID", { placeholder: "Paste a visitor ID" })}
+              {field("visitor_id", `${t.Visitor} ID`, { placeholder: `Paste a ${t.visitor} ID` })}
               <div className="flex justify-end gap-2 pt-1">
                 <Button
                   type="button"
@@ -313,7 +345,7 @@ export default function SessionsPage() {
             options={[
               { value: "start", label: "Most recent" },
               { value: "duration", label: "Duration" },
-              { value: "clicks", label: "Clicks" },
+              { value: "clicks", label: t.Clicks },
               { value: "errors", label: "Errors" },
             ]}
           />
@@ -333,11 +365,11 @@ export default function SessionsPage() {
         <div className="mb-3 flex flex-wrap items-center gap-1.5">
           {activeAdvanced.map((k) => (
             <span key={k} className="inline-flex h-7 items-center gap-1 rounded-md bg-accent pl-2.5 pr-1 text-[13px] text-accent-foreground">
-              {advancedChip(k, params.get(k)!)}
+              {advancedChip(k, params.get(k)!, t)}
               <button
                 type="button"
                 className="cursor-pointer rounded p-1 hover:bg-primary/15"
-                aria-label={`Remove filter: ${advancedChip(k, params.get(k)!)}`}
+                aria-label={`Remove filter: ${advancedChip(k, params.get(k)!, t)}`}
                 onClick={() =>
                   setParam((p) => {
                     p.delete(k);
@@ -384,7 +416,7 @@ export default function SessionsPage() {
         pageSize={PAGE_SIZE}
         rowKey={(r) => r.session_id}
         onRowClick={(r) => navigate(href(`/sessions/${encodeURIComponent(r.session_id)}`))}
-        rowLabel={(r) => `Open session by ${visitorLabel(r.visitor_id, r.user_id)}, ${fmtDateTime(r.start)}`}
+        rowLabel={(r) => `Open session by ${visitorLabel(r.visitor_id, r.user_id, t.kind)}, ${fmtDateTime(r.start)}`}
         emptyTitle={anyActive ? "No sessions match these filters" : "No sessions in this period"}
         emptyDescription={
           anyActive ? (
@@ -395,7 +427,7 @@ export default function SessionsPage() {
               </button>
             </>
           ) : (
-            "Visits appear here a minute after they happen. Try a longer date range."
+            `${t.Visits} appear here a minute after they happen. Try a longer date range.`
           )
         }
         columns={[
@@ -414,16 +446,17 @@ export default function SessionsPage() {
           },
           {
             key: "visitor_id",
-            header: "Visitor",
+            header: t.Visitor,
             csvHeader: "visitor_id",
             value: (r) => `${r.visitor_id} (${r.channel ?? "unknown"})`,
             cell: (r) => (
               <div className="min-w-0 max-w-36 sm:max-w-40">
                 <div className="truncate font-medium" title={r.user_id ?? r.visitor_id}>
-                  {visitorLabel(r.visitor_id, r.user_id)}
+                  {visitorLabel(r.visitor_id, r.user_id, t.kind)}
                 </div>
                 <div className="truncate text-[12.5px] text-muted-foreground" title={r.referrer_domain ?? undefined}>
-                  {r.is_new ? "New" : "Returning"}, {r.channel === "direct" ? "came directly" : `from ${channelLabel(r.channel).toLowerCase()}`}
+                  {r.is_new ? "New" : "Returning"}
+                  {r.channel !== "direct" ? `, from ${channelLabel(r.channel).toLowerCase()}` : isApp ? "" : ", came directly"}
                 </div>
               </div>
             ),
@@ -441,47 +474,57 @@ export default function SessionsPage() {
           },
           {
             key: "entry_path",
-            header: "Pages visited",
+            header: isApp ? "Screens" : "Pages visited",
             className: "hidden sm:table-cell",
             value: (r) => [r.entry_path ?? r.entry_url, r.exit_path].filter(Boolean).join(" -> "),
             csvHeader: "entry_exit",
             cell: (r) => {
-              const exit = r.exit_path && r.exit_path !== r.entry_path ? r.exit_path : null;
+              const exit = r.exit_path && r.exit_path !== r.entry_path ? t.pageName(r.exit_path) : null;
               return (
                 <div className="min-w-0 max-w-[13rem] 2xl:max-w-[22rem]">
-                  <div className="truncate" title={[r.entry_path, exit].filter(Boolean).join(" → ")}>
-                    {r.entry_path ?? "Unknown page"}
+                  <div className="truncate" title={[r.entry_path && t.pageName(r.entry_path), exit].filter(Boolean).join(" → ")}>
+                    {t.pageName(r.entry_path)}
                     {exit && <span className="text-muted-foreground"> → {exit}</span>}
                   </div>
                   <div className="text-[12.5px] text-muted-foreground">
-                    {plural(r.pageviews, "page")}, {plural(r.clicks, "click")}
+                    {plural(r.pageviews, t.page)}, {plural(r.clicks, t.click)}
                   </div>
                 </div>
               );
             },
           },
-          { key: "duration_s", header: "Duration", align: "right", cell: (r) => <span className="whitespace-nowrap">{fmtDuration(r.duration_s)}</span> },
+          {
+            key: "duration_s",
+            header: "Duration",
+            align: "right",
+            cell: (r) => <span className="whitespace-nowrap">{fmtDuration(r.duration_s)}</span>,
+          },
           {
             key: "signals",
             header: "Problems",
             className: "hidden md:table-cell",
-            value: (r) => `rage:${r.rage_clicks} dead:${r.dead_clicks} errors:${r.errors}`,
+            value: (r) => `${isApp ? `crashes:${r.crashes} ` : ""}rage:${r.rage_clicks} dead:${r.dead_clicks} errors:${r.errors}`,
             cell: (r) => <SignalBadges s={r} />,
           },
           {
             key: "device_type",
             header: "Device",
             className: "hidden lg:table-cell",
-            value: (r) => [r.device_type, r.browser, r.os, r.country].filter(Boolean).join(" / "),
-            cell: (r) => (
-              <div className="flex max-w-40 items-start gap-2">
-                <DeviceIcon type={r.device_type} className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                <div className="min-w-0 truncate">
-                  <div>{[r.browser, r.os].filter(Boolean).join(" on ") || "Unknown"}</div>
-                  <div className="text-[12.5px] text-muted-foreground">{shortPlace(r)}</div>
+            value: (r) => [r.device_type, modelLabel(r.device), r.browser, r.os, r.country].filter(Boolean).join(" / "),
+            cell: (r) => {
+              // A phone's model is long enough to fill the line; its system goes below.
+              const model = r.app ? modelLabel(r.device) : "";
+              const system = model && r.os ? osLabel(r.os, r.device, true) : "";
+              return (
+                <div className={cn("flex items-start gap-2", isApp ? "max-w-56" : "max-w-40")}>
+                  <DeviceIcon type={r.device_type} className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0 truncate">
+                    <div className="truncate">{model || deviceLine(r)}</div>
+                    <div className="truncate text-[12.5px] text-muted-foreground">{[system, shortPlace(r)].filter(Boolean).join(", ")}</div>
+                  </div>
                 </div>
-              </div>
-            ),
+              );
+            },
           },
         ]}
       />

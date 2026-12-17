@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Tip } from "@/components/ui/tooltip";
+import { useTerms } from "@/hooks/useTerms";
 import { fmtClock } from "@/lib/format";
+import type { Terms } from "@/lib/terms";
 import { clamp, cn } from "@/lib/utils";
 
 export type MarkerKind = "pageview" | "click" | "rage" | "dead" | "error" | "custom";
@@ -26,6 +28,8 @@ export const MARKER_STYLE: Record<MarkerKind, { color: string; label: string }> 
   error: { color: "oklch(0.5 0.2 20)", label: "Error" },
   custom: { color: "var(--chart-3)", label: "Your event" },
 };
+const APP_MARKER_LABEL: Partial<Record<MarkerKind, string>> = { pageview: "Screen view", click: "Tap", rage: "Rage tap", dead: "Dead tap" };
+export const markerLabel = (k: MarkerKind, t: Terms): string => (t.kind === "app" ? APP_MARKER_LABEL[k] : undefined) ?? MARKER_STYLE[k].label;
 
 export interface ReplayPlayerHandle {
   seek: (offsetMs: number, play?: boolean) => void;
@@ -48,9 +52,12 @@ export const ReplayPlayer = forwardRef<
     events: ReplayEventJson[];
     markers: ReplayMarker[];
     onTime?: (offsetMs: number) => void;
+    /** Recorded on a phone or tablet: show fingertips instead of a mouse arrow. */
+    touch?: boolean;
     className?: string;
   }
->(function ReplayPlayer({ events, markers, onTime, className }, ref) {
+>(function ReplayPlayer({ events, markers, onTime, touch = false, className }, ref) {
+  const words = useTerms();
   const frameRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -85,6 +92,7 @@ export const ReplayPlayer = forwardRef<
     try {
       r = new Player(sorted as unknown as ReplayEvent[], {
         root,
+        touch,
         skipInactive: true,
         onResize: (size) => setDims(size),
         onFinish: () => {
@@ -116,7 +124,7 @@ export const ReplayPlayer = forwardRef<
       replayerRef.current = null;
       setReady(false);
     };
-  }, [sorted, hasFullSnapshot]);
+  }, [sorted, hasFullSnapshot, touch]);
 
   // ---- Clock loop ----
   useEffect(() => {
@@ -148,7 +156,8 @@ export const ReplayPlayer = forwardRef<
 
   const scale = Math.min(avail.width / dims.width, avail.height / dims.height, 1) || 1;
 
-  useEffect(() => {
+  // Together with the frame around it, or the picture is off its frame until the next repaint.
+  useLayoutEffect(() => {
     const r = replayerRef.current;
     if (!r) return;
     r.wrapper.style.transform = `scale(${scale})`;
@@ -232,7 +241,7 @@ export const ReplayPlayer = forwardRef<
         <div className="max-w-sm text-[13.5px] text-muted-foreground">
           {initError ??
             (!hasFullSnapshot
-              ? "The recording has no page snapshot in a supported format, so the page can't be reconstructed."
+              ? `The recording has no picture of the ${words.page} in a supported format.`
               : "The recording contains too few events to play back.")}
         </div>
       </div>
@@ -248,7 +257,7 @@ export const ReplayPlayer = forwardRef<
       >
         <div ref={stageRef} className="absolute inset-4 flex items-start justify-center">
           <div
-            className="if-replay relative overflow-hidden rounded-md bg-white ring-1 ring-border"
+            className={cn("if-replay relative overflow-hidden bg-white ring-1 ring-border", touch ? "rounded-xl" : "rounded-md")}
             style={{ width: dims.width * scale, height: dims.height * scale }}
           >
             <div ref={rootRef} />
@@ -298,7 +307,7 @@ export const ReplayPlayer = forwardRef<
               return (
                 <span
                   key={m.id}
-                  title={`${MARKER_STYLE[m.kind].label} at ${fmtClock(m.offset)}: ${m.label}`}
+                  title={`${markerLabel(m.kind, words)} at ${fmtClock(m.offset)}: ${m.label}`}
                   className={cn("pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full", big ? "h-3.5 w-[3px]" : "h-2 w-px opacity-60")}
                   style={{ left: `${left}%`, background: MARKER_STYLE[m.kind].color }}
                 />
@@ -315,7 +324,7 @@ export const ReplayPlayer = forwardRef<
             .map((k) => (
               <span key={k} className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
                 <span className="h-2.5 w-[3px] rounded-full" style={{ background: MARKER_STYLE[k].color }} />
-                {MARKER_STYLE[k].label}
+                {markerLabel(k, words)}
               </span>
             ))}
         </div>

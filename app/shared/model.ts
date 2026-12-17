@@ -87,8 +87,8 @@ export interface SessionRecord {
   /** Ordered timeline of meaningful events (no mouse moves / heartbeats). Capped at TIMELINE_CAP. */
   ev: TimelineEntry[];
   x: CustomEvent[];
-  /** Errors: [message, source]. */
-  er: [string, string][];
+  /** Errors: [message, source, 1 when it ended the app]. */
+  er: ([string, string] | [string, string, 1])[];
   /** Failed resources: [url, type]. */
   rs: [string, string][];
   el: ElementHit[];
@@ -102,6 +102,8 @@ export interface SessionRecord {
   ax?: AppInfo;
   /** App sessions: ms from process start to the first drawn screen (first cold start in the session). */
   st?: number;
+  /** App sessions: how often the app crashed. */
+  cr?: number;
 }
 
 /** The app a session was recorded in. Keys match the upload's `a` object (docs/app-protocol.md). */

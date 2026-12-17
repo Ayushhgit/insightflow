@@ -7,6 +7,7 @@ declare const tracker: {
     apiHost: string;
     captureClicks?: boolean;
     captureErrors?: boolean;
+    capturePerformance?: boolean;
     captureSessions?: boolean;
     maskAllInputs?: boolean;
     maskAllText?: boolean;

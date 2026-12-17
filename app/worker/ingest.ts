@@ -179,7 +179,7 @@ export function visitorDevice(raw: unknown, ua: UAInfo): VisitorDevice | null {
     dl: numIn(d.dl, 0, 100_000),
     rtt: numIn(d.rtt, 0, 100_000),
     sd: d.sd === 1 ? 1 : undefined,
-    mdl: str(d.mdl, 80),
+    mdl: str(d.mdl, 80) ?? str(ua.model, 80),
     osv: str(d.osv, 40),
     arch: str(d.arch, 40),
     bv: str(d.bv, 80),
@@ -206,12 +206,19 @@ export async function handleIngest(req: Request, env: Env): Promise<Response> {
 
   const body = new Uint8Array(await req.arrayBuffer());
   if (body.byteLength > MAX_BODY) return reply({ detail: "Payload too large" }, 413);
-  const nl = body.indexOf(10);
+  const text = new TextDecoder();
+  let nl = body.indexOf(10);
   let head: Record<string, unknown>;
   try {
-    head = JSON.parse(new TextDecoder().decode(nl < 0 ? body : body.subarray(0, nl)));
+    head = JSON.parse(text.decode(nl < 0 ? body : body.subarray(0, nl)));
   } catch {
-    return reply({ detail: "Invalid payload" }, 400);
+    // Written by hand, the JSON may take several lines. Then no frames follow it.
+    try {
+      head = JSON.parse(text.decode(body));
+      nl = -1;
+    } catch {
+      return reply({ detail: "Invalid payload" }, 400);
+    }
   }
   if (!head || typeof head !== "object") return reply({ detail: "Invalid payload" }, 400);
 

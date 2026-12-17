@@ -4,6 +4,7 @@ import { analyticsApi } from "@/api/endpoints";
 import type { Identity, RetentionInterval } from "@/api/types";
 import { CohortGrid } from "@/components/charts/CohortGrid";
 import { useScopedQuery } from "@/hooks/useScopedQuery";
+import { useTerms } from "@/hooks/useTerms";
 import { PageHeader } from "@/components/common/PageHeader";
 import { KpiStrip } from "@/components/common/KpiCard";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/common/StateViews";
@@ -14,7 +15,17 @@ import { downloadCsv } from "@/lib/csv";
 import { fmtPct } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void }) {
+function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; label: ReactNode }[];
+  onChange: (v: T) => void;
+}) {
   return (
     <div className="flex items-center gap-2">
       <span className="text-[13px] text-muted-foreground">{label}</span>
@@ -42,6 +53,8 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
 const UNIT: Record<RetentionInterval, [string, string]> = { day: ["day", "days"], week: ["week", "weeks"], month: ["month", "months"] };
 
 export default function RetentionPage() {
+  const t = useTerms();
+  const isApp = t.kind === "app";
   const [interval, setInterval] = useState<RetentionInterval>("week");
   const [identity, setIdentity] = useState<Identity>("visitor");
   const [periods, setPeriods] = useState(8);
@@ -49,7 +62,7 @@ export default function RetentionPage() {
   const q = useScopedQuery("retention", (s) => analyticsApi.retention(s, { interval, identity, periods }), [interval, identity, periods]);
   const d = q.data;
   const [one, many] = UNIT[interval];
-  const who = identity === "user" ? "signed-in users" : "visitors";
+  const who = identity === "user" ? "signed-in users" : t.visitors;
 
   const exportCsv = () => {
     if (!d) return;
@@ -63,7 +76,10 @@ export default function RetentionPage() {
 
   return (
     <div>
-      <PageHeader title="Retention" description="Of the people who first visited at a given time, how many came back later." />
+      <PageHeader
+        title="Retention"
+        description={`Of the people who first ${isApp ? "opened the app" : "visited"} at a given time, how many came back later.`}
+      />
 
       <div className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-3">
         <Segmented<RetentionInterval>
@@ -81,7 +97,7 @@ export default function RetentionPage() {
           value={identity}
           onChange={setIdentity}
           options={[
-            { value: "visitor", label: "Visitors" },
+            { value: "visitor", label: isApp ? "All users" : "Visitors" },
             { value: "user", label: "Signed-in users" },
           ]}
         />
@@ -114,9 +130,11 @@ export default function RetentionPage() {
         }))}
       />
       <p className="mt-2 text-[13px] text-muted-foreground">
-        {identity === "visitor"
-          ? "Visitors are counted per browser: the same person on two devices counts twice, and clearing cookies starts a new visitor."
-          : "Only visits where your site identified the person (identify() or user ID) are counted, so groups are smaller but follow people across devices."}
+        {identity === "user"
+          ? `Only ${t.visits} where your ${t.site} identified the person (identify()${isApp ? "" : " or user ID"}) are counted, so groups are smaller but follow people across devices.`
+          : isApp
+            ? "Users are counted per install: the same person on two devices counts twice, and installing the app again starts a new user."
+            : "Visitors are counted per browser: the same person on two devices counts twice, and clearing cookies starts a new visitor."}
       </p>
 
       <Card className="mt-8">
@@ -152,7 +170,7 @@ export default function RetentionPage() {
               title={`No ${who} to group in this period`}
               description={
                 identity === "user"
-                  ? "Nobody was identified yet. Call identify() in the tracking snippet when people sign in."
+                  ? `Nobody was identified yet. Call ${isApp ? "InsightFlow.identify()" : "identify() in the tracking snippet"} when people sign in.`
                   : `Choose a longer date range so there are ${many} to compare.`
               }
             />

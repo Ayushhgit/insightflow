@@ -12,6 +12,7 @@ import { parseFilters, parseRange } from "./ctx";
 import { checkDevice } from "./heatmaps";
 import { sourceFor } from "./http";
 import { generateInsights } from "./insights";
+import { termsFor } from "@/lib/terms";
 import { replay, sessionDetail } from "./sessions";
 
 export { sourceFor };
@@ -77,9 +78,10 @@ export async function askQuestion(body: { project_id: string; question: string; 
   const a = analysis(body.project_id, body.date_from, body.date_to, []);
   const [st, project] = await Promise.all([aiStatus().catch(() => ({ llm: false, model: null })), sourceFor(body.project_id).project()]);
   const call = (messages: unknown[]) => api<ModelTurn>("/ai/messages", { method: "POST", body: { project_id: body.project_id, messages } });
-  return ask(a, q, project.domain || project.name, st.llm, call);
+  return ask(a, q, project.kind === "app" ? project.name : project.domain || project.name, st.llm, call, termsFor(project.kind));
 }
 
-export function insightsFor(projectId: string, from: string, to: string): Promise<InsightsResponse> {
-  return generateInsights(analysis(projectId, from, to, []));
+export async function insightsFor(projectId: string, from: string, to: string): Promise<InsightsResponse> {
+  const project = await sourceFor(projectId).project();
+  return generateInsights(analysis(projectId, from, to, []), termsFor(project.kind));
 }

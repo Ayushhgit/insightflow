@@ -18,6 +18,8 @@ export interface UAInfo {
   /** Browser version ("131", "18.1") and OS version ("14", "18.1", "10.0" for Windows NT 10) from the user agent. */
   browserVersion: string;
   osVersion: string;
+  /** Device model, where the user agent still names it: web views, in-app browsers, iPhones and iPads. */
+  model: string;
 }
 
 const BROWSER_VERSION: Record<string, RegExp> = {
@@ -65,6 +67,15 @@ const OSES: [RegExp, string][] = [
   [/linux/i, "Linux"],
 ];
 
+/** "Android 14; Pixel 8 Build/UD1A; wv)". Chrome says "K" for every phone. */
+const ANDROID_MODEL = /android [\d.]+; ?(?:[a-z]{2}[-_][a-z]{2}; ?)?([^;()]+?)(?: build\/[^;)]*)?(?:; ?wv)?\)/i;
+
+function modelOf(ua: string, os: string): string {
+  if (os === "iOS") return /ipad|iphone|ipod touch/i.exec(ua)?.[0] ?? "";
+  const model = os === "Android" ? (ANDROID_MODEL.exec(ua)?.[1] ?? "").replace(/^samsung /i, "") : "";
+  return /^(k|mobile|tablet)$/i.test(model) ? "" : model;
+}
+
 const uaCache = new Map<string, UAInfo>();
 
 export function parseUA(ua: string): UAInfo {
@@ -75,7 +86,7 @@ export function parseUA(ua: string): UAInfo {
   const device: DeviceType = TABLET_RE.test(ua) ? "tablet" : MOBILE_RE.test(ua) ? "mobile" : "desktop";
   const browserVersion = BROWSER_VERSION[browser]?.exec(ua)?.[1] ?? "";
   const osVersion = (OS_VERSION[os]?.exec(ua)?.[1] ?? "").replace(/_/g, ".");
-  const info = { browser, os, device, bot: BOT_RE.test(ua), browserVersion, osVersion };
+  const info = { browser, os, device, bot: BOT_RE.test(ua), browserVersion, osVersion, model: modelOf(ua, os) };
   if (uaCache.size > 2000) uaCache.clear();
   uaCache.set(ua, info);
   return info;

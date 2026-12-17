@@ -18,7 +18,7 @@ export default function LoginPage() {
   return (
     <AuthLayout
       title="Sign in"
-      subtitle="Welcome back. See what happened on your site."
+      subtitle="Welcome back. See what happened while you were away."
       footer={
         <>
           No account yet?{" "}

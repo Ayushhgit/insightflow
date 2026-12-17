@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { Check, ChevronsUpDown, Plus } from "lucide-react";
+import { Check, ChevronsUpDown, Globe, Plus, Smartphone } from "lucide-react";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import {
   DropdownMenu,
@@ -18,7 +18,7 @@ function initials(name: string | undefined) {
   return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
 }
 
-/** One switcher for organization and site: the site is what people think in, the organization is context. */
+/** One switcher for organization and site or app: that is what people think in, the organization is context. */
 export function WorkspaceSwitcher({ compact }: { compact?: boolean }) {
   const { organizations, orgId, setOrg, projects, project, setProject, projectsLoading, href } = useWorkspace();
   const navigate = useNavigate();
@@ -30,7 +30,7 @@ export function WorkspaceSwitcher({ compact }: { compact?: boolean }) {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label="Switch site or organization"
+          aria-label="Switch site, app or organization"
           className={cn(
             "flex w-full cursor-pointer items-center gap-2.5 rounded-md text-left transition-colors hover:bg-muted",
             compact ? "size-9 justify-center" : "px-2 py-1.5",
@@ -42,7 +42,7 @@ export function WorkspaceSwitcher({ compact }: { compact?: boolean }) {
           {!compact && (
             <>
               <span className="min-w-0 flex-1 leading-tight">
-                <span className="block truncate text-[14px] font-semibold">{project?.name ?? "No site yet"}</span>
+                <span className="block truncate text-[14px] font-semibold">{project?.name ?? "Nothing tracked yet"}</span>
                 <span className="block truncate text-[12px] text-muted-foreground">{project?.domain || org?.name}</span>
               </span>
               <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
@@ -51,10 +51,11 @@ export function WorkspaceSwitcher({ compact }: { compact?: boolean }) {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuLabel>Sites in {org?.name ?? "this organization"}</DropdownMenuLabel>
-        {projects.length === 0 && <div className="px-2 py-1.5 text-[13px] text-muted-foreground">No sites yet</div>}
+        <DropdownMenuLabel>Sites and apps in {org?.name ?? "this organization"}</DropdownMenuLabel>
+        {projects.length === 0 && <div className="px-2 py-1.5 text-[13px] text-muted-foreground">None yet</div>}
         {projects.map((p) => (
           <DropdownMenuItem key={p.id} onSelect={() => setProject(p.id)}>
+            {p.kind === "app" ? <Smartphone className="text-muted-foreground" aria-label="App" /> : <Globe className="text-muted-foreground" aria-label="Website" />}
             <span className="min-w-0 flex-1">
               <span className="block truncate">{p.name}</span>
               {p.domain && <span className="block truncate text-[12px] text-muted-foreground">{p.domain}</span>}
@@ -63,7 +64,7 @@ export function WorkspaceSwitcher({ compact }: { compact?: boolean }) {
           </DropdownMenuItem>
         ))}
         <DropdownMenuItem onSelect={() => navigate(`/onboarding?org=${orgId ?? ""}&step=project`)}>
-          <Plus /> Add a site
+          <Plus /> Add a site or app
         </DropdownMenuItem>
         {organizations.length > 0 && (
           <>

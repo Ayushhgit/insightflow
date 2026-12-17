@@ -16,9 +16,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-export const NAV: { to: string; label: string; icon: LucideIcon; group?: string }[] = [
+/** `app`: the label in app projects, where it differs. */
+export const NAV: { to: string; label: string; app?: string; icon: LucideIcon; group?: string }[] = [
   { to: "/overview", label: "Overview", icon: LayoutGrid },
-  { to: "/traffic", label: "Traffic", icon: BarChart3 },
+  { to: "/traffic", label: "Traffic", app: "Audience", icon: BarChart3 },
   { to: "/engagement", label: "Engagement", icon: Activity },
   { to: "/performance", label: "Performance", icon: Gauge },
   { to: "/sessions", label: "Sessions", icon: PlayCircle, group: "Behavior" },

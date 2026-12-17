@@ -4,6 +4,9 @@ import type { AppInfo } from "./page";
 import type { RemoteConfig, TrackedEvent } from "./types";
 
 const FLUSH_INTERVAL_MS = 15_000;
+/** flushSoon(): how soon, and how often at most. */
+const SOON_MS = 1000;
+const SOON_GAP_MS = 10_000;
 const MAX_BATCH = 100;
 const MAX_QUEUE = 1000;
 const MAX_PERSISTED = 200;
@@ -97,6 +100,8 @@ export class Transport {
   private frames: Frame[] = [];
   private frameBytes = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private soon: ReturnType<typeof setTimeout> | null = null;
+  private lastSoon = 0;
   private inflight = false;
   private backoffUntil = 0;
   private failures = 0;
@@ -125,7 +130,8 @@ export class Transport {
 
   stop(): void {
     if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+    if (this.soon) clearTimeout(this.soon);
+    this.timer = this.soon = null;
     this.queue = [];
     this.frames = [];
     this.frameBytes = 0;
@@ -136,6 +142,16 @@ export class Transport {
     this.queue.push({ vid: e.visitor_id, e: pack(e) });
     if (this.queue.length > MAX_QUEUE) this.queue.splice(0, this.queue.length - MAX_QUEUE);
     if (this.queue.length >= MAX_BATCH) void this.flush();
+  }
+
+  /** Sends what is queued in a moment instead of with the next regular upload. */
+  flushSoon(): void {
+    if (this.soon || Date.now() - this.lastSoon < SOON_GAP_MS) return;
+    this.lastSoon = Date.now();
+    this.soon = setTimeout(() => {
+      this.soon = null;
+      void this.flush();
+    }, SOON_MS);
   }
 
   /** Replay frame for a session (see replay/frames.ts). */

@@ -1,0 +1,105 @@
+:root {
+  --ink: #2b211a;
+  --soft: #5c4d41;
+  --line: #eadfd1;
+  --green: #1f6f54;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #faf6f0;
+  color: var(--ink);
+  font: 16px/1.45 system-ui, sans-serif;
+}
+main {
+  display: grid;
+  gap: 14px;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 20px) 20px 32px;
+}
+h1 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.2;
+}
+p {
+  margin: 0;
+  color: var(--soft);
+}
+button,
+input {
+  font: inherit;
+}
+button {
+  min-height: 50px;
+  border: 1px solid var(--green);
+  border-radius: 12px;
+  background: var(--green);
+  color: #fff;
+  font-weight: 600;
+}
+button.quiet {
+  background: none;
+  color: var(--green);
+}
+.back {
+  justify-self: start;
+  min-height: 40px;
+  border: 0;
+  background: none;
+  color: var(--green);
+  padding: 0;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink);
+  text-align: left;
+}
+.row > :nth-last-child(2) {
+  flex: 1;
+}
+.thumb {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+}
+.hero {
+  display: grid;
+  place-items: center;
+  height: 160px;
+  border-radius: 18px;
+}
+.loyalty {
+  padding: 12px;
+  border-radius: 10px;
+  background: #efe3d3;
+  font-size: 14px;
+}
+.filter-coffee {
+  background: #6f4e37;
+  color: #fff;
+}
+.masala-chai {
+  background: #c77f3a;
+  color: #fff;
+}
+input {
+  height: 50px;
+  padding: 0 14px;
+  border: 1px solid #d8c9b8;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+}

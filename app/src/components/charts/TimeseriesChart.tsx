@@ -44,7 +44,8 @@ export function TimeseriesChart({
 
   const common = {
     data,
-    margin: { top: 8, right: 8, left: 0, bottom: 0 },
+    // Room for half of the last date, which is centered under the last point.
+    margin: { top: 8, right: 22, left: 0, bottom: 0 },
   };
   const axes = (
     <>

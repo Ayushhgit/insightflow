@@ -3,7 +3,7 @@
  * (worker/do/sessionize.ts) and heat accumulator, then grouped into day files like GET /api/data/days returns.
  */
 import { HeatAcc, indexEntry } from "../../shared/heat";
-import { dayOf, type DayFile, type DeviceType, type HeatPart, type LogEvent, type Props, type SessionRecord } from "../../shared/model";
+import { dayOf, pathOf, type AppInfo, type DayFile, type DeviceType, type HeatPart, type LogEvent, type Props, type SessionRecord, type VisitorDevice, type VisitorGeo } from "../../shared/model";
 import type { Source } from "../../src/engine/ctx";
 import { trafficSource } from "../../worker/enrich";
 import { applyEvent, finishSession, markReplay, newSession } from "../../worker/do/sessionize";
@@ -22,6 +22,10 @@ export interface VisitOpts {
   newVisitor?: boolean;
   referrer?: string;
   uid?: string;
+  /** Set for a session in an app. */
+  app?: AppInfo;
+  deviceInfo?: VisitorDevice;
+  geo?: VisitorGeo;
 }
 
 /** [offset seconds, event name, props, url (pageviews)] */
@@ -42,8 +46,11 @@ export function visit(o: VisitOpts, steps: Step[], replayFrames = 0): Built {
     ua: { browser: o.browser ?? "Chrome", os: o.os ?? "Windows", device: o.device ?? "desktop" },
     country: o.country ?? "IN",
     firstSeen: o.firstSeen ?? o.start,
+    app: o.app,
+    device: o.deviceInfo,
+    geo: o.geo,
   } as IngestBatch;
-  let url = "https://shop.test/";
+  let url = o.app ? `app://${o.app.id}/Home` : "https://shop.test/";
   let pvid: string | null = null;
   let st: ReturnType<typeof newSession> | null = null;
   let first = true;
@@ -52,7 +59,7 @@ export function visit(o: VisitOpts, steps: Step[], replayFrames = 0): Built {
       url = u ?? url;
       pvid = `pv-${sid}-${i}`;
     }
-    const path = new URL(url).pathname.replace(/\/+$/, "") || "/";
+    const path = pathOf(url);
     const ev: CleanEvent = {
       uuid: `${sid}-${i}`,
       name,

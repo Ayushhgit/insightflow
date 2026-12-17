@@ -17,5 +17,5 @@ adb install -r -g "$apk" || exit 1
 node e2e/apps/drive-android.mjs --shots "$out"
 status=$?
 adb logcat -d -v time > "$out/logcat.txt"
-grep -E "InsightFlow|ReactNativeJS|AndroidRuntime|FATAL" "$out/logcat.txt" | tail -60
+grep -E "InsightFlow|ReactNative|Capacitor/Console|chromium|E/AndroidRuntime|FATAL|DEBUG +\(" "$out/logcat.txt" | tail -80
 exit $status

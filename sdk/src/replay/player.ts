@@ -27,6 +27,8 @@ export interface PlayerOptions {
   skipInactive?: boolean;
   /** Show the cursor overlay (default true). */
   cursor?: boolean;
+  /** The recording comes from a touch screen: show a fingertip while it touches, not an arrow that stays. */
+  touch?: boolean;
   onResize?: (size: { width: number; height: number }) => void;
   onFinish?: () => void;
   onSkip?: (skipping: boolean) => void;
@@ -61,6 +63,7 @@ export class Player {
   private skipping = false;
   private moves: [number, number, number][] = []; // [absolute time, x, y]
   private cursorEl: HTMLDivElement | null = null;
+  private fingerTimer: ReturnType<typeof setTimeout> | undefined;
   private size = { width: 1280, height: 800 };
   private destroyed = false;
 
@@ -85,8 +88,20 @@ export class Player {
     if (opts.cursor !== false) {
       this.cursorEl = docOwner.createElement("div");
       this.cursorEl.className = "if-player-cursor";
-      this.cursorEl.innerHTML =
-        '<svg width="18" height="24" viewBox="0 0 18 24"><path d="M1 1l0 19 5-5 4 8 3-1.5-4-8 7 0z" fill="#111" stroke="#fff" stroke-width="1.5"/></svg>';
+      if (opts.touch) {
+        Object.assign(this.cursorEl.style, {
+          width: "36px",
+          height: "36px",
+          margin: "-18px 0 0 -18px",
+          borderRadius: "50%",
+          background: "rgba(239,68,68,.35)",
+          boxShadow: "0 0 0 2px rgba(255,255,255,.9), 0 0 0 3px rgba(0,0,0,.25)",
+          opacity: "0",
+        });
+      } else {
+        this.cursorEl.innerHTML =
+          '<svg width="18" height="24" viewBox="0 0 18 24"><path d="M1 1l0 19 5-5 4 8 3-1.5-4-8 7 0z" fill="#111" stroke="#fff" stroke-width="1.5"/></svg>';
+      }
       Object.assign(this.cursorEl.style, {
         position: "absolute",
         left: "0",
@@ -178,6 +193,7 @@ export class Player {
     this.idx = i;
     this.time = t;
     this.flushMoves(target);
+    if (this.opts.touch) this.liftFinger();
     this.lastFrame = performance.now();
   }
 
@@ -196,6 +212,7 @@ export class Player {
 
   destroy(): void {
     this.destroyed = true;
+    clearTimeout(this.fingerTimer);
     this.pause();
     this.wrapper.remove();
     this.nodes.clear();
@@ -247,7 +264,21 @@ export class Player {
   }
 
   private moveCursor(x: number, y: number) {
-    if (this.cursorEl) this.cursorEl.style.transform = `translate(${x}px,${y}px)`;
+    const el = this.cursorEl;
+    if (!el) return;
+    if (this.opts.touch) {
+      // A new touch starts where it lands; only a finger that is already down glides.
+      el.style.transition = el.style.opacity === "0" ? "opacity 120ms" : "transform 100ms linear, opacity 250ms";
+      el.style.opacity = "1";
+      clearTimeout(this.fingerTimer);
+      this.fingerTimer = setTimeout(() => this.liftFinger(), 350);
+    }
+    el.style.transform = `translate(${x}px,${y}px)`;
+  }
+
+  private liftFinger() {
+    clearTimeout(this.fingerTimer);
+    if (this.cursorEl) this.cursorEl.style.opacity = "0";
   }
 
   private ripple(x: number, y: number) {

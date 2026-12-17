@@ -19,7 +19,7 @@ IF_PICTURES=none IF_DISPLAY=0`, or the platform you are on).
 | `IF_PLATFORM` | `android`, `ios`, `windows`, … | `android` |
 | `IF_FRAMEWORK` | the SDK's `fw` value | `android` |
 | `IF_PICTURES` | `image`, `elements` or `none` | `image` |
-| `IF_SCREENS` | names of the three screens, in order home, product, cart | `Home,Product,Cart` |
+| `IF_SCREENS` | names of the three screens, in order home, product, cart; for web pages their paths without the first slash | `Home,Product,Cart` |
 | `IF_APP_ID` | bundle id | `dev.insightflow.cornershop` |
 
 From the Android emulator the host machine is `10.0.2.2`; from the iOS simulator it is `localhost`. Pictures and dashboard
