@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:insightflow/src/capture/errors.dart';
@@ -8,12 +6,11 @@ void main() {
   late List<Map<String, Object?>> reported;
   late List<Object> passedOn;
   late Errors errors;
-  var now = 0;
 
   setUp(() {
     reported = [];
     passedOn = [];
-    errors = Errors(now: () => now, onError: (props, at) => reported.add(props));
+    errors = Errors(now: () => 0, onError: (props, at) => reported.add(props));
     final flutterHandler = FlutterError.onError;
     final platformHandler = PlatformDispatcher.instance.onError;
     addTearDown(() {

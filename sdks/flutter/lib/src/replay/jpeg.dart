@@ -166,7 +166,8 @@ class _Encoder {
     for (var row = 0; row < y.height; row++) {
       final line = min(row, _height - 1) * _width;
       for (var column = 0; column < y.width; column++) {
-        final at = (line + min(column, _width - 1)) * 4;
+        final from = min(column, _width - 1);
+        final at = (line + from) * 4;
         final r = _rgba[at];
         final g = _rgba[at + 1];
         final b = _rgba[at + 2];

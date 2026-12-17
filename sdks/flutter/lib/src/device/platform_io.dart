@@ -31,7 +31,7 @@ int? _memory() {
 }
 
 /// IANA name of the time zone.
-String? timeZone() => nativeTimeZone();
+String? readTimeZone() => nativeTimeZone();
 
 /// When this process started, in milliseconds since the epoch.
 int? processStartedAt() => nativeProcessStart();

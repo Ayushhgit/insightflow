@@ -22,7 +22,7 @@ class About {
   /// Reads everything. A missing plugin only leaves gaps.
   static Future<About> read() async {
     final (app, device) = await (_readApp(), _readDevice()).wait;
-    return About(appId: app['id'] as String? ?? 'app', app: app, timeZone: timeZone(), device: device);
+    return About(appId: app['id'] as String? ?? 'app', app: app, timeZone: readTimeZone(), device: device);
   }
 
   final String appId;

@@ -57,7 +57,7 @@ void main() {
         (const TextField(keyboardType: TextInputType.emailAddress), true),
         (const TextField(keyboardType: TextInputType.phone), true),
         (const TextField(autofillHints: [AutofillHints.creditCardNumber]), true),
-        (const TextField(autofillHints: [AutofillHints.city]), false),
+        (const TextField(autofillHints: [AutofillHints.addressCity]), false),
       ]) {
         await pump(tester, SizedBox(key: UniqueKey(), width: 300, child: widget));
         await tester.enterText(field, 'content');

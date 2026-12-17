@@ -25,7 +25,7 @@ bool get inFlutterTest => false;
 
 Map<String, Object?> hardwareDetails() => {};
 
-String? timeZone() => _DateTimeFormat().resolvedOptions().timeZone;
+String? readTimeZone() => _DateTimeFormat().resolvedOptions().timeZone;
 
 /// The closest a page has to a process start: the moment its address was opened.
 int? processStartedAt() => DateTime.now().millisecondsSinceEpoch - _millisecondsSinceNavigation().round();

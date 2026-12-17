@@ -18,7 +18,7 @@ void main() {
   });
 
   test('the operating system knows the time zone by its international name', () {
-    final zone = timeZone();
+    final zone = readTimeZone();
     expect(zone, anyOf('UTC', 'Etc/UTC', contains('/')));
   });
 
