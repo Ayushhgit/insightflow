@@ -8,8 +8,8 @@ final class SmallServer {
     private var received: [[String: Any]] = []
     private var isDown = false
 
-    init() throws {
-        listener = try NWListener(using: .tcp, on: .any)
+    init(port: NWEndpoint.Port = .any) throws {
+        listener = try NWListener(using: .tcp, on: port)
         listener.newConnectionHandler = { [weak self] connection in
             guard let self = self else { return }
             connection.start(queue: self.queue)

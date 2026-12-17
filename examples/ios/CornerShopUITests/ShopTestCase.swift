@@ -21,6 +21,15 @@ class ShopTestCase: XCTestCase {
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 60), "the app should have crashed")
     }
 
+    /// Opens a link from outside the app.
+    func follow(_ link: String) throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("needs XCUIDevice.system") }
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: link)))
+        // iOS asks before it leaves for another app.
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+    }
+
     func wait(for element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 30), "\(element) did not appear", file: file, line: line)
     }

@@ -35,10 +35,10 @@ struct Settings: Equatable {
     var sampleRate, replaySampleRate: Double
 
     init(options: InsightFlowOptions, project: ProjectSettings) {
-        clicks = options.captureTaps && project.captureClicks ?? true
+        clicks = options.captureClicks && project.captureClicks ?? true
         errors = options.captureErrors && project.captureErrors ?? true
-        performance = project.capturePerformance ?? true
-        replay = options.captureReplay && project.replayEnabled ?? true
+        performance = options.capturePerformance && project.capturePerformance ?? true
+        replay = options.captureSessions && project.replayEnabled ?? true
         maskInputs = options.maskAllInputs || project.maskAllInputs ?? true
         maskText = options.maskAllText || project.maskAllText ?? false
         requireConsent = options.requireConsent || project.requireConsent ?? false

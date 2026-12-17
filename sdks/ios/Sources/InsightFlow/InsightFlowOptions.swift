@@ -7,13 +7,16 @@ public final class InsightFlowOptions: NSObject {
     @objc public var captureScreens = true
 
     /// Report taps and rage taps.
-    @objc public var captureTaps = true
+    @objc public var captureClicks = true
 
     /// Take pictures of the screens, for heatmaps and session replay.
-    @objc public var captureReplay = true
+    @objc public var captureSessions = true
 
     /// Report uncaught exceptions and crashes.
     @objc public var captureErrors = true
+
+    /// Report how long the app takes to start.
+    @objc public var capturePerformance = true
 
     /// Cover every text input that has content. Password, payment and contact fields are covered in any case.
     @objc public var maskAllInputs = true
@@ -38,9 +41,10 @@ public final class InsightFlowOptions: NSObject {
     func frozen() -> InsightFlowOptions {
         let copy = InsightFlowOptions()
         copy.captureScreens = captureScreens
-        copy.captureTaps = captureTaps
-        copy.captureReplay = captureReplay
+        copy.captureClicks = captureClicks
+        copy.captureSessions = captureSessions
         copy.captureErrors = captureErrors
+        copy.capturePerformance = capturePerformance
         copy.maskAllInputs = maskAllInputs
         copy.maskAllText = maskAllText
         copy.sampleRate = sampleRate

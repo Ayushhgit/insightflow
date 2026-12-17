@@ -7,7 +7,7 @@ Pod::Spec.new do |s|
   s.homepage = 'https://insightflow.psnlink.workers.dev'
   s.license  = { :type => 'MIT', :text => 'Released under the MIT License, https://opensource.org/license/mit' }
   s.author   = 'InsightFlow'
-  s.source   = { :git => 'https://github.com/Ayushhgit/insightflow.git', :tag => "ios-#{s.version}" }
+  s.source   = { :git => 'https://github.com/Ayushhgit/insightflow.git', :tag => s.version.to_s }
 
   s.swift_version             = '5.9'
   s.ios.deployment_target     = '13.0'

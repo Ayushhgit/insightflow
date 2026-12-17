@@ -4,6 +4,8 @@
 #   xcodegen && open CornerShop.xcodeproj
 #
 # Put your project key and the address of your server into IF_KEY and IF_HOST, in the environment variables of the scheme.
+# SwiftUIShop is the smallest app in SwiftUI alone, ObjectiveCShop one in Objective-C without scenes. These have both in
+# their Info.plist.
 name: CornerShop
 options:
   deploymentTarget:
@@ -54,6 +56,47 @@ targets:
         # The unit tests use the SDK inside the app, so all of it has to be there.
         DEAD_CODE_STRIPPING: NO
         ENABLE_DEBUG_DYLIB: NO
+  SwiftUIShop:
+    type: application
+    platform: iOS
+    sources: [SwiftUIShop]
+    dependencies:
+      - package: InsightFlow
+    info:
+      path: SwiftUIShop/Info.plist
+      properties:
+        CFBundleDisplayName: SwiftUI Shop
+        UILaunchScreen: {}
+        InsightFlowProjectID: if_swiftui_shop
+        InsightFlowAPIHost: http://localhost:5191
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.insightflow.swiftuishop
+        GENERATE_INFOPLIST_FILE: NO
+  ObjectiveCShop:
+    type: application
+    platform: iOS
+    sources: [ObjectiveCShop]
+    dependencies:
+      - package: InsightFlow
+    info:
+      path: ObjectiveCShop/Info.plist
+      properties:
+        CFBundleDisplayName: Objective-C Shop
+        UILaunchScreen: {}
+        CFBundleURLTypes:
+          - CFBundleURLName: shop
+            CFBundleURLSchemes: [objcshop]
+        InsightFlowProjectID: if_objc_shop
+        InsightFlowAPIHost: http://localhost:5192
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.insightflow.objcshop
+        GENERATE_INFOPLIST_FILE: NO
   CornerShopTests:
     type: bundle.unit-test
     platform: iOS
@@ -71,6 +114,8 @@ targets:
     sources: [CornerShopUITests]
     dependencies:
       - target: CornerShop
+      - target: SwiftUIShop
+      - target: ObjectiveCShop
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.insightflow.cornershop.uitests
@@ -79,6 +124,8 @@ schemes:
     build:
       targets:
         CornerShop: all
+        SwiftUIShop: [test]
+        ObjectiveCShop: [test]
         CornerShopTests: [test]
         CornerShopUITests: [test]
     run:

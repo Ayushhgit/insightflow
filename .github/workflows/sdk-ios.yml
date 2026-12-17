@@ -37,6 +37,9 @@ jobs:
       - name: Unit tests
         if: always()
         run: swift test
+      - name: CocoaPods
+        if: always()
+        run: pod lib lint InsightFlow.podspec --allow-warnings
 
   app:
     name: Corner Shop on a simulator
@@ -55,6 +58,9 @@ jobs:
           bash examples/ios/test.sh build
       - name: Pictures, labels and screens
         run: bash examples/ios/test.sh CornerShopTests
+      - name: Other kinds of apps
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash examples/ios/test.sh CornerShopUITests/SmallShopTests
       - name: Crashes, links and a server in trouble
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash examples/ios/test.sh CornerShopUITests/DeliveryTests

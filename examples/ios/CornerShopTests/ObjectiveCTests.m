@@ -13,7 +13,7 @@
 - (void)testEveryCallCompiles {
     dispatch_block_t calls = ^{
         InsightFlowOptions *options = [InsightFlowOptions new];
-        options.captureTaps = YES;
+        options.captureClicks = YES;
         options.sampleRate = 0.5;
         [InsightFlow start];
         [InsightFlow startWithOptions:options];

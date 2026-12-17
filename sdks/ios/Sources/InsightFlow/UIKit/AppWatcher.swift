@@ -52,7 +52,7 @@ final class AppWatcher: NSObject {
         }
 
         let touches = TouchWatcher(client: client, recorder: recorder) { [weak self] in self?.noteWindow() }
-        if options.captureTaps || options.captureReplay { touches.start() }
+        if options.captureClicks || options.captureSessions { touches.start() }
         self.touches = touches
         client.onWatching { [recorder] watching in
             touches.update(watching)
