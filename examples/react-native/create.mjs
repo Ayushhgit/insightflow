@@ -34,9 +34,18 @@ if (kind === "bare") {
   run(`npx --yes @react-native-community/cli@latest init CornerShop --directory "${target}" --version ${version} --package-name dev.insightflow.cornershop --pm npm --skip-git-init --install-pods false`, process.cwd());
   rmSync(path.join(target, "__tests__"), { recursive: true, force: true });
   cpSync(path.join(here, "bare/App.tsx"), path.join(target, "App.tsx"));
-  run(`npm install --legacy-peer-deps --no-audit --no-fund "${tarball}" @react-navigation/native@7 @react-navigation/native-stack@7 react-native-screens react-native-safe-area-context react-native-svg @react-native-async-storage/async-storage@2`);
+  // Native libraries follow React Native closely; these are the last ones made for 0.81.
+  const native = /^0\.81\./.test(version)
+    ? "react-native-screens@~4.16.0 react-native-safe-area-context@~5.6.0 react-native-svg@15.12.1"
+    : "react-native-screens react-native-safe-area-context react-native-svg";
+  run(`npm install --legacy-peer-deps --no-audit --no-fund "${tarball}" @react-navigation/native@7 @react-navigation/native-stack@7 ${native} @react-native-async-storage/async-storage@2`);
   edit("android/app/build.gradle", [/versionCode \d+/, "versionCode 45"], [/versionName "[^"]*"/, 'versionName "1.2.3"']);
-  edit("android/app/src/main/AndroidManifest.xml", [/<application/, '<application android:usesCleartextTraffic="true"']);
+  // The test server speaks plain http. Newer templates have the attribute already.
+  const manifest = readFileSync(path.join(target, "android/app/src/main/AndroidManifest.xml"), "utf8");
+  edit(
+    "android/app/src/main/AndroidManifest.xml",
+    /usesCleartextTraffic/.test(manifest) ? [/android:usesCleartextTraffic="[^"]*"/, 'android:usesCleartextTraffic="true"'] : [/<application/, '<application android:usesCleartextTraffic="true"'],
+  );
   if (arg("old-architecture", null)) edit("android/gradle.properties", [/newArchEnabled=true/, "newArchEnabled=false"]);
 } else {
   run(`npx --yes create-expo-app@latest "${target}" --template blank-typescript --no-install`, process.cwd());
