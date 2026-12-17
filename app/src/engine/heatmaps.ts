@@ -6,7 +6,7 @@ import { EventType, FORMAT_VERSION, type ReplayEvent } from "@insightflow/replay
 import { ApiError } from "@/api/client";
 import type { ClickHeatmap, DeviceType, HeatmapPage, MovementHeatmap, ScrollHeatmap, SnapshotResponse } from "@/api/types";
 import { emptyDevice, mergeParts, SCROLL_BUCKETS } from "../../shared/heat";
-import { pathOf, type HeatDevice } from "../../shared/model";
+import { isAppUrl, pathOf, type HeatDevice } from "../../shared/model";
 import type { Ctx } from "./ctx";
 import { replay } from "./sessions";
 import { iso, round } from "./util";
@@ -21,7 +21,14 @@ export function checkDevice(d: string): DeviceType {
 
 export function heatmapPages(ctx: Ctx, device: DeviceType): HeatmapPage[] {
   const views = new Map<string, number>();
-  for (const r of ctx.sessions) if (r.dv === device) for (const p of r.pv) views.set(p.p, (views.get(p.p) ?? 0) + 1);
+  const scrolled = new Set<string>();
+  for (const r of ctx.sessions) {
+    if (r.dv !== device) continue;
+    for (const p of r.pv) {
+      views.set(p.p, (views.get(p.p) ?? 0) + 1);
+      if (p.sc > 0) scrolled.add(p.p);
+    }
+  }
   const clicks = new Map<string, number>();
   const snaps = new Set<string>();
   for (const hx of ctx.hx.values()) {
@@ -33,7 +40,7 @@ export function heatmapPages(ctx: Ctx, device: DeviceType): HeatmapPage[] {
     }
   }
   return [...views]
-    .map(([path, pageviews]) => ({ path, pageviews, clicks: clicks.get(path) ?? 0, has_snapshot: snaps.has(path) }))
+    .map(([path, pageviews]) => ({ path, pageviews, clicks: clicks.get(path) ?? 0, has_snapshot: snaps.has(path), scrolls: scrolled.has(path) }))
     .sort((a, b) => b.pageviews - a.pageviews || (a.path < b.path ? -1 : 1))
     .slice(0, 200);
 }
@@ -105,7 +112,8 @@ export function movementMap(h: HeatDevice): MovementHeatmap {
 
 /**
  * The page as recorded in a replay: the Meta + Snapshot pair for this page, plus DOM and style changes in the next
- * 1.5 s (content rendered just after load completes the picture).
+ * 1.5 s (content rendered just after load completes the picture). App screens mostly load their data after they appear,
+ * so for them it is up to 5 s, or until the first tap.
  */
 export function snapshotFrom(events: ReplayEvent[], path: string): { meta: ReplayEvent; events: ReplayEvent[] } | null {
   let meta: number | null = null;
@@ -115,8 +123,12 @@ export function snapshotFrom(events: ReplayEvent[], path: string): { meta: Repla
       const d = e.data as { v?: number; href?: string };
       meta = d?.v === FORMAT_VERSION && pathOf(d.href) === path ? i : null;
     } else if (e.type === EventType.Snapshot && meta !== null) {
-      const t0 = e.timestamp;
-      const tail = events.slice(i + 1).filter((x) => (x.type === EventType.Mutation || x.type === EventType.Style) && x.timestamp - t0 < 1500);
+      const app = isAppUrl((events[meta].data as { href?: string }).href);
+      const rest = events.slice(i + 1);
+      const end = app ? rest.findIndex((x) => x.type === EventType.Click || x.type === EventType.Meta) : -1;
+      const tail = (end < 0 ? rest : rest.slice(0, end)).filter(
+        (x) => (x.type === EventType.Mutation || x.type === EventType.Style) && x.timestamp - e.timestamp < (app ? 5000 : 1500),
+      );
       return { meta: events[meta], events: [events[meta], e, ...tail] };
     }
   }

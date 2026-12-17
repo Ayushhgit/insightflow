@@ -3,7 +3,7 @@ import { decodeFrames } from "@insightflow/replay";
 import { ApiError } from "@/api/client";
 import type { ReplayResponse, Session, SessionDetailResponse, SessionsResponse } from "@/api/types";
 import { DAY_MS, dayOf, type SessionRecord } from "../../shared/model";
-import { dayFromSessionId, entryPath, exitPath, type Ctx, type Source } from "./ctx";
+import { dayFromSessionId, entryPath, exitPath, sessionMs, type Ctx, type Source } from "./ctx";
 import { iso, parseBool, parseNum, round } from "./util";
 
 export function sessionOut(r: SessionRecord): Session {
@@ -13,7 +13,7 @@ export function sessionOut(r: SessionRecord): Session {
     user_id: r.uid || null,
     start: iso(r.s)!,
     end: iso(r.e)!,
-    duration_s: round((r.e - r.s) / 1000, 1),
+    duration_s: round(sessionMs(r) / 1000, 1),
     engaged_s: round(r.en / 1000, 1),
     pageviews: r.pv.length,
     events: r.n.ev,
@@ -36,12 +36,15 @@ export function sessionOut(r: SessionRecord): Session {
     city: r.gx?.ci ?? null,
     geo: r.gx ?? null,
     device: r.dx ?? null,
+    app: r.ax ?? null,
+    start_ms: r.st ?? null,
+    crashes: r.cr ?? 0,
   };
 }
 
 const SORTS: Record<string, (r: SessionRecord) => number> = {
   start: (r) => r.s,
-  duration: (r) => r.e - r.s,
+  duration: sessionMs,
   clicks: (r) => r.n.clk,
   errors: (r) => r.n.err,
   pageviews: (r) => r.pv.length,
@@ -59,6 +62,7 @@ export interface SessionQuery {
   has_rage?: unknown;
   has_dead?: unknown;
   has_errors?: unknown;
+  has_crash?: unknown;
   event?: unknown;
   has_replay?: unknown;
   visitor_id?: unknown;
@@ -72,6 +76,7 @@ export function findSessions(ss: SessionRecord[], q: SessionQuery): SessionRecor
   const rage = parseBool(q.has_rage);
   const dead = parseBool(q.has_dead);
   const errs = parseBool(q.has_errors);
+  const crash = parseBool(q.has_crash);
   const replay = parseBool(q.has_replay);
   const vpath = typeof q.visited_path === "string" && q.visited_path ? q.visited_path.toLowerCase() : null;
   const event = typeof q.event === "string" && q.event ? q.event : null;
@@ -79,11 +84,11 @@ export function findSessions(ss: SessionRecord[], q: SessionQuery): SessionRecor
   const device = typeof q.device_type === "string" && q.device_type ? q.device_type : null;
   const flag = (want: boolean | null, n: number) => want === null || (want ? n > 0 : n === 0);
   return ss.filter((r) => {
-    const dur = (r.e - r.s) / 1000;
+    const dur = sessionMs(r) / 1000;
     if (minD !== null && dur < minD) return false;
     if (maxD !== null && dur > maxD) return false;
     if (minC !== null && r.n.clk < minC) return false;
-    if (!flag(rage, r.n.rage) || !flag(dead, r.n.dead) || !flag(errs, r.n.err) || !flag(replay, r.rp)) return false;
+    if (!flag(rage, r.n.rage) || !flag(dead, r.n.dead) || !flag(errs, r.n.err) || !flag(crash, r.cr ?? 0) || !flag(replay, r.rp)) return false;
     if (vid && r.vid !== vid) return false;
     if (device && r.dv !== device) return false;
     if (vpath && !r.pv.some((p) => p.p.toLowerCase().includes(vpath))) return false;

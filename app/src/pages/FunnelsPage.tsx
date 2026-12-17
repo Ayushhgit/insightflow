@@ -5,6 +5,7 @@ import { analyticsApi, projectApi } from "@/api/endpoints";
 import { errorMessage } from "@/api/client";
 import type { FunnelBreakdown, FunnelRequest, FunnelResult, FunnelStep, Identity, SavedFunnel } from "@/api/types";
 import { useScopedQuery } from "@/hooks/useScopedQuery";
+import { useTerms } from "@/hooks/useTerms";
 import { hasRole, useProject, useWorkspace } from "@/hooks/useWorkspace";
 import { PageHeader, SectionTitle } from "@/components/common/PageHeader";
 import { DataTable } from "@/components/common/DataTable";
@@ -28,12 +29,13 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { FormError } from "./auth/AuthLayout";
-import { channelLabel, countryName, eventLabel, fmtDuration, fmtInt, fmtPct, fmtRelative, isBuiltinEvent, plural, titleCase } from "@/lib/format";
+import { channelLabel, countryName, eventTitle, fmtDuration, fmtInt, fmtPct, fmtRelative, plural, titleCase } from "@/lib/format";
+import type { Terms } from "@/lib/terms";
 import { arr, cn, uid } from "@/lib/utils";
 
 const PAGEVIEW = "$pageview";
 /** Built-in events that make no sense as a funnel step (pages are picked as pages). */
-const HIDDEN_EVENTS = new Set([PAGEVIEW, "$pageleave", "$mousemove", "$engagement", "$performance", "$web_vitals"]);
+const HIDDEN_EVENTS = new Set([PAGEVIEW, "$pageleave", "$mousemove", "$engagement", "$performance", "$web_vitals", "$app_background"]);
 
 type StepKind = "page" | "event";
 interface DraftStep {
@@ -47,40 +49,29 @@ interface DraftStep {
   customLabel: string;
 }
 
-function pageName(p: string) {
-  return p === "/" ? "Home page" : p;
-}
+const pageName = (p: string, t: Terms) => (t.kind === "web" && p === "/" ? "Home page" : t.pageName(p));
 
-/** Custom event names read better as sentences: "purchase_completed" → "Purchase completed". */
-function eventName(e: string) {
-  if (isBuiltinEvent(e)) return eventLabel(e);
-  const s = e.replace(/[_-]+/g, " ").trim();
-  return s ? s[0].toUpperCase() + s.slice(1) : e;
-}
-
-function autoLabel(s: Pick<DraftStep, "kind" | "target" | "onPage">) {
-  if (s.kind === "page") return s.target ? `Visited ${s.target === "/" ? "the home page" : s.target}` : "";
+function autoLabel(s: Pick<DraftStep, "kind" | "target" | "onPage">, t: Terms) {
+  if (s.kind === "page") return s.target ? `${t.kind === "app" ? "Saw" : "Visited"} ${t.pagePhrase(s.target.trim())}` : "";
   if (!s.target) return "";
-  return eventName(s.target) + (s.onPage ? ` on ${pageName(s.onPage)}` : "");
+  return eventTitle(s.target, t.kind) + (s.onPage ? ` on ${t.kind === "app" ? t.pagePhrase(s.onPage.trim()) : pageName(s.onPage, t)}` : "");
 }
 
 const newStep = (s: Partial<DraftStep> = {}): DraftStep => ({ _id: uid(), kind: "page", target: "", onPage: "", customLabel: "", ...s });
 
-function fromSaved(s: FunnelStep): DraftStep {
+function fromSaved(s: FunnelStep, t: Terms): DraftStep {
   const d =
-    s.event === PAGEVIEW
-      ? newStep({ kind: "page", target: s.path ?? "" })
-      : newStep({ kind: "event", target: s.event, onPage: s.path ?? "" });
+    s.event === PAGEVIEW ? newStep({ kind: "page", target: s.path ?? "" }) : newStep({ kind: "event", target: s.event, onPage: s.path ?? "" });
   const legacyAuto = s.event === PAGEVIEW && s.path ? `Viewed ${s.path}` : null;
-  if (s.label && s.label !== autoLabel(d) && s.label !== legacyAuto) d.customLabel = s.label;
+  if (s.label && s.label !== autoLabel(d, t) && s.label !== legacyAuto) d.customLabel = s.label;
   return d;
 }
 
-function toRequestSteps(steps: DraftStep[]): FunnelStep[] {
+function toRequestSteps(steps: DraftStep[], t: Terms): FunnelStep[] {
   return steps
     .filter((s) => s.target.trim())
     .map((s) => {
-      const label = s.customLabel.trim() || autoLabel(s);
+      const label = s.customLabel.trim() || autoLabel(s, t);
       if (s.kind === "page") return { event: PAGEVIEW, path: s.target.trim(), label };
       const out: FunnelStep = { event: s.target.trim(), label };
       if (s.onPage.trim()) out.path = s.onPage.trim();
@@ -88,12 +79,12 @@ function toRequestSteps(steps: DraftStep[]): FunnelStep[] {
     });
 }
 
-const BREAKDOWN_LABEL: Record<FunnelBreakdown, string> = {
+const breakdownLabels = (t: Terms): Record<FunnelBreakdown, string> => ({
   device_type: "Device",
-  browser: "Browser",
+  browser: t.kind === "app" ? "App version" : "Browser",
   channel: "Traffic source",
   country: "Country",
-};
+});
 
 function breakdownValue(b: FunnelBreakdown, v: string) {
   if (!v) return "Unknown";
@@ -122,6 +113,8 @@ function StepRow({
   onMove: (d: -1 | 1) => void;
   onRemove: () => void;
 }) {
+  const t = useTerms();
+  const isApp = t.kind === "app";
   const listId = `funnel-pages-${step._id}`;
   return (
     <li className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-3 py-3 first:pt-0 last:pb-0">
@@ -132,23 +125,23 @@ function StepRow({
           value={step.kind}
           onValueChange={(kind) => onChange({ kind, target: "", onPage: "" })}
           options={[
-            { value: "page", label: "Visited a page" },
+            { value: "page", label: isApp ? "Saw a screen" : "Visited a page" },
             { value: "event", label: "Did an action" },
           ]}
         />
         {step.kind === "page" ? (
           <div>
             <Input
-              aria-label={`Step ${index + 1} page`}
+              aria-label={`Step ${index + 1} ${t.page}`}
               list={listId}
-              placeholder="Choose or type a page, e.g. /pricing"
-              value={step.target}
-              onChange={(e) => onChange({ target: e.target.value })}
+              placeholder={`Choose or type a ${t.page}, e.g. ${isApp ? "Checkout" : "/pricing"}`}
+              value={step.target && t.pageName(step.target)}
+              onChange={(e) => onChange({ target: t.pagePath(e.target.value, pages) })}
             />
             <datalist id={listId}>
               {pages.map((p) => (
-                <option key={p} value={p}>
-                  {pageName(p)}
+                <option key={p} value={t.pageName(p)}>
+                  {pageName(p, t)}
                 </option>
               ))}
             </datalist>
@@ -160,19 +153,30 @@ function StepRow({
               placeholder="Choose an action"
               value={step.target || undefined}
               onValueChange={(target) => onChange({ target })}
-              options={events.map((e) => ({ value: e, label: eventName(e) }))}
+              options={events.map((e) => ({ value: e, label: eventTitle(e, t.kind) }))}
             />
             <div>
-              <Input aria-label={`Step ${index + 1} on page`} list={listId} placeholder="On any page" value={step.onPage} onChange={(e) => onChange({ onPage: e.target.value })} />
+              <Input
+                aria-label={`Step ${index + 1} on ${t.page}`}
+                list={listId}
+                placeholder={`On any ${t.page}`}
+                value={step.onPage && t.pageName(step.onPage)}
+                onChange={(e) => onChange({ onPage: t.pagePath(e.target.value, pages) })}
+              />
               <datalist id={listId}>
                 {pages.map((p) => (
-                  <option key={p} value={p} />
+                  <option key={p} value={t.pageName(p)} />
                 ))}
               </datalist>
             </div>
           </div>
         ) : (
-          <Input aria-label={`Step ${index + 1} action`} placeholder="Event name sent by your site, e.g. signup_completed" value={step.target} onChange={(e) => onChange({ target: e.target.value })} />
+          <Input
+            aria-label={`Step ${index + 1} action`}
+            placeholder={`Event name sent by your ${t.site}, e.g. signup_completed`}
+            value={step.target}
+            onChange={(e) => onChange({ target: e.target.value })}
+          />
         )}
         {step.customLabel && (
           <div className="flex items-center gap-2 text-[13px] text-muted-foreground sm:col-span-2">
@@ -216,7 +220,8 @@ function Summary({ r, noun }: { r: FunnelResult; noun: string }) {
   const strong = (s: string) => <span className="font-semibold">{s}</span>;
   return (
     <p className="max-w-[64ch] text-[18px] leading-[1.5] text-foreground/90">
-      {strong(fmtInt(last.count))} of {fmtInt(r.total_entered)} {noun} ({fmtPct(last.conversion_from_start, 0)}) made it through all {steps.length} steps, from “{first.label}” to “{last.label}”.
+      {strong(fmtInt(last.count))} of {fmtInt(r.total_entered)} {noun} ({fmtPct(last.conversion_from_start, 0)}) made it through all {steps.length}{" "}
+      steps, from “{first.label}” to “{last.label}”.
       {w && wp && wp.count > w.count && steps.length > 2 && (
         <>
           {" "}
@@ -229,6 +234,9 @@ function Summary({ r, noun }: { r: FunnelResult; noun: string }) {
 
 export default function FunnelsPage() {
   const project = useProject();
+  const t = useTerms();
+  const isApp = t.kind === "app";
+  const BREAKDOWN_LABEL = breakdownLabels(t);
   const { from, to, orgRole, filters } = useWorkspace();
   const qc = useQueryClient();
   const canSave = hasRole(orgRole, "member");
@@ -245,8 +253,20 @@ export default function FunnelsPage() {
   const pagesQ = useScopedQuery("pages", analyticsApi.pages);
   const journeysQ = useScopedQuery("journeys", (s) => analyticsApi.journeys(s, { steps: 5 }), [5]);
 
-  const pages = useMemo(() => arr(pagesQ.data?.pages).map((p) => p.path).filter(Boolean), [pagesQ.data]);
-  const events = useMemo(() => arr(eventsQ.data?.events).map((e) => e.event).filter((e) => !HIDDEN_EVENTS.has(e)), [eventsQ.data]);
+  const pages = useMemo(
+    () =>
+      arr(pagesQ.data?.pages)
+        .map((p) => p.path)
+        .filter(Boolean),
+    [pagesQ.data],
+  );
+  const events = useMemo(
+    () =>
+      arr(eventsQ.data?.events)
+        .map((e) => e.event)
+        .filter((e) => !HIDDEN_EVENTS.has(e)),
+    [eventsQ.data],
+  );
   const conversions = project.settings?.conversion_events ?? [];
 
   const suggestions = useMemo<Suggestion[]>(() => {
@@ -255,8 +275,8 @@ export default function FunnelsPage() {
     for (const p of paths.slice(0, 2)) {
       out.push({
         key: `path-${p.path.join(">")}`,
-        title: p.path.map(pageName).join("  →  "),
-        detail: `The most common route through your site: ${plural(p.sessions, "session")} took it`,
+        title: p.path.map((x) => pageName(x, t)).join("  →  "),
+        detail: `The most common route through your ${t.site}: ${plural(p.sessions, "session")} took it`,
         steps: p.path.map((x) => newStep({ kind: "page", target: x })),
       });
     }
@@ -265,13 +285,13 @@ export default function FunnelsPage() {
     if (entry && goal) {
       out.unshift({
         key: `goal-${goal}`,
-        title: `${pageName(entry)}  →  ${eventName(goal)}`,
-        detail: "From your top landing page to your conversion goal",
+        title: `${pageName(entry, t)}  →  ${eventTitle(goal, t.kind)}`,
+        detail: isApp ? "From the screen most people start on to your conversion goal" : "From your top landing page to your conversion goal",
         steps: [newStep({ kind: "page", target: entry }), newStep({ kind: "event", target: goal })],
       });
     }
     return out.slice(0, 3);
-  }, [journeysQ.data, conversions, events]);
+  }, [journeysQ.data, conversions, events, t, isApp]);
 
   const resultQ = useQuery({
     queryKey: ["analytics", "funnel", project.id, from, to, request],
@@ -282,10 +302,10 @@ export default function FunnelsPage() {
   const savedKey = ["funnels", project.id];
   const savedQ = useQuery({ queryKey: savedKey, queryFn: () => projectApi.funnels(project.id) });
 
-  const reqSteps = toRequestSteps(steps);
+  const reqSteps = toRequestSteps(steps, t);
   const valid = reqSteps.length >= 2;
   const run = (st: DraftStep[] = steps, opts: { breakdown?: FunnelBreakdown | "none"; identity?: Identity; window?: number } = {}) => {
-    const clean = toRequestSteps(st);
+    const clean = toRequestSteps(st, t);
     if (clean.length < 2) return;
     const b = opts.breakdown ?? breakdown;
     setRequest({
@@ -316,7 +336,7 @@ export default function FunnelsPage() {
   });
 
   const load = (f: SavedFunnel) => {
-    const st = (f.steps ?? []).map(fromSaved);
+    const st = (f.steps ?? []).map((s) => fromSaved(s, t));
     const next = st.length >= 2 ? st : [...st, ...Array.from({ length: 2 - st.length }, () => newStep())];
     setSteps(next);
     setWindowDays(f.window_days || 7);
@@ -345,7 +365,7 @@ export default function FunnelsPage() {
 
   const r = resultQ.data;
   const lastStep = r?.steps?.[r.steps.length - 1];
-  const noun = (request?.identity ?? identity) === "user" ? "users" : "visitors";
+  const noun = (request?.identity ?? identity) === "user" ? "signed-in users" : t.visitors;
   const totalMedian = (r?.steps ?? []).reduce<number | null>(
     (acc, s) => (s.median_time_from_prev_s === null || s.median_time_from_prev_s === undefined ? acc : (acc ?? 0) + s.median_time_from_prev_s),
     null,
@@ -359,7 +379,7 @@ export default function FunnelsPage() {
         description={
           <>
             Pick the steps people take toward a goal and see where they drop off.
-            {filters.length > 0 && " Your filters don't apply here; funnels always count every visit in the date range."}
+            {filters.length > 0 && ` Your filters don't apply here; funnels always count every ${t.visit} in the date range.`}
           </>
         }
         scope="date"
@@ -389,7 +409,13 @@ export default function FunnelsPage() {
                 />
               ))}
             </ol>
-            <Button variant="ghost" size="sm" className="mt-2 -ml-2 text-primary" onClick={() => setSteps((s) => [...s, newStep()])} disabled={steps.length >= 10}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-2 -ml-2 text-primary"
+              onClick={() => setSteps((s) => [...s, newStep()])}
+              disabled={steps.length >= 10}
+            >
               <Plus /> Add a step
             </Button>
 
@@ -428,7 +454,7 @@ export default function FunnelsPage() {
                   value={identity}
                   onValueChange={setIdentity}
                   options={[
-                    { value: "visitor", label: "Visitors (per browser)" },
+                    { value: "visitor", label: isApp ? "Users (per install)" : "Visitors (per browser)" },
                     { value: "user", label: "Signed-in users" },
                   ]}
                 />
@@ -449,9 +475,21 @@ export default function FunnelsPage() {
                     if (name.trim() && valid) save.mutate(!loadedId);
                   }}
                 >
-                  <Input className="w-52" placeholder="Name this funnel" aria-label="Funnel name" value={name} onChange={(e) => setName(e.target.value)} />
+                  <Input
+                    className="w-52"
+                    placeholder="Name this funnel"
+                    aria-label="Funnel name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
                   {loadedId && (
-                    <Button type="button" variant="ghost" onClick={() => save.mutate(true)} disabled={!name.trim() || !valid} loading={save.isPending && save.variables === true}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => save.mutate(true)}
+                      disabled={!name.trim() || !valid}
+                      loading={save.isPending && save.variables === true}
+                    >
                       Save as new
                     </Button>
                   )}
@@ -481,12 +519,22 @@ export default function FunnelsPage() {
             ) : savedQ.isError ? (
               <ErrorState error={savedQ.error} onRetry={() => savedQ.refetch()} compact />
             ) : saved.length === 0 ? (
-              <p className="px-2.5 pb-2 text-[13.5px] text-muted-foreground">Nothing saved yet. Name a funnel and save it to reuse it here and on dashboards.</p>
+              <p className="px-2.5 pb-2 text-[13.5px] text-muted-foreground">
+                Nothing saved yet. Name a funnel and save it to reuse it here and on dashboards.
+              </p>
             ) : (
               <ul className="space-y-0.5">
                 {saved.map((f) => (
-                  <li key={f.id} className={cn("group flex items-center gap-1 rounded-md pr-1 hover:bg-muted", f.id === loadedId && "bg-accent hover:bg-accent")}>
-                    <button type="button" className="min-w-0 flex-1 cursor-pointer px-2.5 py-2 text-left" onClick={() => load(f)} aria-label={`Open funnel ${f.name}`}>
+                  <li
+                    key={f.id}
+                    className={cn("group flex items-center gap-1 rounded-md pr-1 hover:bg-muted", f.id === loadedId && "bg-accent hover:bg-accent")}
+                  >
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 cursor-pointer px-2.5 py-2 text-left"
+                      onClick={() => load(f)}
+                      aria-label={`Open funnel ${f.name}`}
+                    >
                       <div className="truncate text-[14px] font-medium">{f.name}</div>
                       <div className="text-[12.5px] text-muted-foreground">
                         {plural((f.steps ?? []).length, "step")}
@@ -503,7 +551,9 @@ export default function FunnelsPage() {
                         <AlertDialogContent>
                           <AlertDialogHeader>
                             <AlertDialogTitle>Delete the funnel “{f.name}”?</AlertDialogTitle>
-                            <AlertDialogDescription>Dashboard widgets that show it will stop working. Your data isn't affected.</AlertDialogDescription>
+                            <AlertDialogDescription>
+                              Dashboard widgets that show it will stop working. Your data isn't affected.
+                            </AlertDialogDescription>
                           </AlertDialogHeader>
                           <AlertDialogFooter>
                             <AlertDialogCancel>Keep it</AlertDialogCancel>
@@ -522,7 +572,9 @@ export default function FunnelsPage() {
 
       {!request ? (
         <section className="mt-10">
-          <SectionTitle description="Built from the routes real visitors took in this period. Pick one to see it as a funnel, then adjust the steps.">
+          <SectionTitle
+            description={`Built from the routes real ${t.visitors} took in this period. Pick one to see it as a funnel, then adjust the steps.`}
+          >
             Start from a common route
           </SectionTitle>
           {journeysQ.isPending ? (
@@ -530,8 +582,8 @@ export default function FunnelsPage() {
           ) : suggestions.length === 0 ? (
             <Card>
               <EmptyState
-                title="No multi-page visits yet"
-                description="Once visitors move between pages, suggested funnels appear here. You can still build one above."
+                title={isApp ? "No sessions with several screens yet" : "No multi-page visits yet"}
+                description={`Once ${t.visitors} move between ${t.pages}, suggested funnels appear here. You can still build one above.`}
               />
             </Card>
           ) : (
@@ -567,7 +619,7 @@ export default function FunnelsPage() {
             <Card>
               <EmptyState
                 title="Nobody did the first step in this period"
-                description="Check the first step's page or action, or choose a longer date range."
+                description={`Check the first step's ${t.page} or action, or choose a longer date range.`}
               />
             </Card>
           ) : (
@@ -607,7 +659,11 @@ export default function FunnelsPage() {
               initialSort={{ key: "step0", dir: "desc" }}
               emptyTitle="Nothing to split"
               columns={[
-                { key: "value", header: BREAKDOWN_LABEL[request.breakdown], cell: (b) => <span className="font-medium">{breakdownValue(request.breakdown!, b.value)}</span> },
+                {
+                  key: "value",
+                  header: BREAKDOWN_LABEL[request.breakdown],
+                  cell: (b) => <span className="font-medium">{breakdownValue(request.breakdown!, b.value)}</span>,
+                },
                 ...(r.steps ?? []).map((st, i) => ({
                   key: `step${i}`,
                   header: `${i + 1}. ${st.label}`,
@@ -615,7 +671,12 @@ export default function FunnelsPage() {
                   value: (b: FunnelResult["breakdown"][number]) => b.counts?.[i] ?? null,
                   cell: (b: FunnelResult["breakdown"][number]) => fmtInt(b.counts?.[i]),
                 })),
-                { key: "conversion", header: "Finished", align: "right", cell: (b) => <span className="font-semibold">{fmtPct(b.conversion, 0)}</span> },
+                {
+                  key: "conversion",
+                  header: "Finished",
+                  align: "right",
+                  cell: (b) => <span className="font-semibold">{fmtPct(b.conversion, 0)}</span>,
+                },
               ]}
             />
           )}
@@ -629,8 +690,13 @@ export default function FunnelsPage() {
               rowKey={(s) => String(s.index)}
               manualSort
               columns={[
-                { key: "label", header: "Step", value: (s) => s.label, cell: (s) => <span className="font-medium">{`${s.index + 1}. ${s.label}`}</span> },
-                { key: "count", header: noun === "users" ? "Users" : "Visitors", align: "right", cell: (s) => fmtInt(s.count) },
+                {
+                  key: "label",
+                  header: "Step",
+                  value: (s) => s.label,
+                  cell: (s) => <span className="font-medium">{`${s.index + 1}. ${s.label}`}</span>,
+                },
+                { key: "count", header: noun === t.visitors ? t.Visitors : "Users", align: "right", cell: (s) => fmtInt(s.count) },
                 ...(r.previous?.steps?.length
                   ? [
                       {
@@ -642,9 +708,19 @@ export default function FunnelsPage() {
                       },
                     ]
                   : []),
-                { key: "conversion_from_prev", header: "Kept from previous step", align: "right", cell: (s) => (s.index === 0 ? "—" : fmtPct(s.conversion_from_prev, 0)) },
+                {
+                  key: "conversion_from_prev",
+                  header: "Kept from previous step",
+                  align: "right",
+                  cell: (s) => (s.index === 0 ? "—" : fmtPct(s.conversion_from_prev, 0)),
+                },
                 { key: "conversion_from_start", header: "Kept from start", align: "right", cell: (s) => fmtPct(s.conversion_from_start, 0) },
-                { key: "median_time_from_prev_s", header: "Typical time from previous", align: "right", cell: (s) => (s.index === 0 ? "—" : fmtDuration(s.median_time_from_prev_s)) },
+                {
+                  key: "median_time_from_prev_s",
+                  header: "Typical time from previous",
+                  align: "right",
+                  cell: (s) => (s.index === 0 ? "—" : fmtDuration(s.median_time_from_prev_s)),
+                },
               ]}
             />
           )}

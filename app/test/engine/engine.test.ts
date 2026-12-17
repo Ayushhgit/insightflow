@@ -54,6 +54,7 @@ describe("overview and traffic", () => {
       bounce_rate: 50,
       returning_pct: 0,
       conversion_rate: 50,
+      crash_free_pct: null, // websites don't crash
     });
     expect(o.metrics.visitors.previous).toBe(1);
     expect(o.metrics.visitors.change_pct).toBe(100);
@@ -197,7 +198,8 @@ describe("performance and heatmaps", () => {
     const p = await week().performance();
     expect(p.vitals.lcp).toEqual({ p75: 4500, good_pct: 0, needs_pct: 50, poor_pct: 50, samples: 2 });
     expect(p.vitals.cls.samples).toBe(0);
-    expect(p.errors).toEqual([{ message: "TypeError: x is undefined", source: "app.js", count: 1, sessions: 1, last_seen: expect.any(String) }]);
+    expect(p.errors).toEqual([{ message: "TypeError: x is undefined", source: "app.js", count: 1, crashes: 0, sessions: 1, last_seen: expect.any(String) }]);
+    expect(p.app).toBeNull();
   });
 
   it("merges heat for a page and device, fetching only days that have it", async () => {
@@ -206,8 +208,8 @@ describe("performance and heatmaps", () => {
     const pagesList = await a.heatmapPages("desktop");
     expect(pagesList).toEqual(
       expect.arrayContaining([
-        { path: "/", pageviews: 1, clicks: 0, has_snapshot: false },
-        { path: "/pricing", pageviews: 1, clicks: 1, has_snapshot: false },
+        { path: "/", pageviews: 1, clicks: 0, has_snapshot: false, scrolls: true },
+        { path: "/pricing", pageviews: 1, clicks: 1, has_snapshot: false, scrolls: true },
       ]),
     );
     const c = await a.clicks("/pricing", "desktop");

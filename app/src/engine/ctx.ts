@@ -3,6 +3,7 @@
  * for that range already loaded. Every report module is a pure function of a Ctx.
  */
 import { ApiError } from "@/api/client";
+import { modelLabel, osVersionOf } from "@/lib/device";
 import { FILTER_KEYS, type Filter, type FilterKey } from "@/api/types";
 import {
   DAY_MS,
@@ -91,6 +92,11 @@ const FIELD: Record<Exclude<FilterKey, "path">, (r: SessionRecord) => string> = 
   utm_source: (r) => r.us,
   utm_medium: (r) => r.um,
   utm_campaign: (r) => r.uc,
+  city: (r) => r.gx?.ci ?? "",
+  network: (r) => r.gx?.isp ?? "",
+  model: (r) => modelLabel(r.dx),
+  os_version: osVersionOf,
+  language: (r) => r.dx?.ln ?? "",
 };
 
 function matchValue(v: string, f: Filter): boolean {
@@ -213,6 +219,25 @@ export function fillBuckets<K extends string>(
 }
 
 // ------------------------------------------------------------------ session helpers
+
+/**
+ * Length of a session. An app session can span a stay in the background, which is not use: the time between leaving the
+ * app and opening it again is taken out. The time reported as active is a lower bound.
+ */
+export function sessionMs(r: SessionRecord): number {
+  const span = Math.max(0, r.e - r.s);
+  if (!r.ax) return span;
+  let away = 0;
+  let left: number | null = null;
+  for (const [t, name] of r.ev) {
+    if (name === "$app_background") left = t;
+    else if (name === "$app_open" && left !== null) {
+      away += Math.max(0, t - left);
+      left = null;
+    }
+  }
+  return Math.max(Math.min(r.en, span), span - away);
+}
 
 /** True when a session fired one of the conversion events. */
 export function converted(r: SessionRecord, conv: Set<string>): boolean {

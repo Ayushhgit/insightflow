@@ -3,6 +3,7 @@ import { analyticsApi } from "@/api/endpoints";
 import { isNotFound } from "@/api/client";
 import type { BreakdownDimension, MetricKey, RetentionInterval, Widget } from "@/api/types";
 import { useScopedQuery } from "@/hooks/useScopedQuery";
+import { useTerms } from "@/hooks/useTerms";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { BarList } from "@/components/common/BarList";
 import { EmptyState, ErrorState, LoadingChart, LoadingRows, NotSupported } from "@/components/common/StateViews";
@@ -10,33 +11,41 @@ import { TimeseriesChart } from "@/components/charts/TimeseriesChart";
 import { FunnelChart } from "@/components/charts/FunnelChart";
 import { CohortGrid } from "@/components/charts/CohortGrid";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { languageLabel } from "@/lib/device";
 import { channelLabel, countryName, eventLabel, fmtDuration, fmtInt, fmtPct, fmtRelative, orUnknown, titleCase } from "@/lib/format";
+import type { Terms } from "@/lib/terms";
 import { cn, isNum } from "@/lib/utils";
 
-export const METRIC_OPTIONS: { value: MetricKey; label: string }[] = [
-  { value: "visitors", label: "Visitors" },
+export const metricOptions = (t: Terms): { value: MetricKey; label: string }[] => [
+  { value: "visitors", label: t.Visitors },
   { value: "sessions", label: "Sessions" },
-  { value: "pageviews", label: "Pageviews" },
-  { value: "bounce_rate", label: "Bounce rate" },
-  { value: "avg_engagement_s", label: "Avg. time engaged" },
+  { value: "pageviews", label: t.Views },
+  t.kind === "app" ? { value: "crash_free_pct", label: "Crash-free sessions" } : { value: "bounce_rate", label: "Bounce rate" },
+  { value: "avg_engagement_s", label: t.kind === "app" ? "Avg. time in app" : "Avg. time engaged" },
   { value: "conversion_rate", label: "Conversion rate" },
 ];
-export const DIMENSION_OPTIONS: { value: BreakdownDimension; label: string }[] = [
+export const dimensionOptions = (t: Terms): { value: BreakdownDimension; label: string }[] => [
   { value: "channel", label: "Traffic source" },
-  { value: "device_type", label: "Device" },
-  { value: "browser", label: "Browser" },
+  { value: "path", label: t.Page },
+  { value: "browser", label: t.kind === "app" ? "App version" : "Browser" },
   { value: "os", label: "Operating system" },
+  { value: "os_version", label: "System version" },
+  { value: "device_type", label: "Device" },
+  { value: "model", label: "Device model" },
   { value: "country", label: "Country" },
-  { value: "path", label: "Page" },
+  { value: "city", label: "City" },
+  { value: "language", label: "Language" },
+  { value: "network", label: "Network" },
 ];
 
 function fmtMetric(m: MetricKey, v: number | null | undefined) {
-  if (m === "bounce_rate" || m === "conversion_rate") return fmtPct(v);
+  if (m === "bounce_rate" || m === "conversion_rate" || m === "crash_free_pct") return fmtPct(v);
   if (m === "avg_engagement_s") return fmtDuration(v);
   return fmtInt(v);
 }
 
 function MetricWidget({ metric }: { metric: MetricKey }) {
+  const t = useTerms();
   const q = useScopedQuery("overview", (s) => analyticsApi.overview(s, true));
   if (q.isPending) return <LoadingRows rows={2} />;
   if (q.isError && !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} compact />;
@@ -59,13 +68,14 @@ function MetricWidget({ metric }: { metric: MetricKey }) {
         </div>
       )}
       {metric === "conversion_rate" && m.value === null && (
-        <p className="mt-1 text-[13px] text-muted-foreground">Choose a conversion event in site settings to see this.</p>
+        <p className="mt-1 text-[13px] text-muted-foreground">Choose a conversion event in the {t.site}'s settings to see this.</p>
       )}
     </div>
   );
 }
 
 function TimeseriesWidget({ metric }: { metric: "visitors" | "sessions" | "pageviews" }) {
+  const t = useTerms();
   const q = useScopedQuery("overview", (s) => analyticsApi.overview(s, true));
   if (q.isPending) return <LoadingChart height={200} />;
   if (q.isError && !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} compact />;
@@ -77,12 +87,13 @@ function TimeseriesWidget({ metric }: { metric: "visitors" | "sessions" | "pagev
       toggle={false}
       interval={q.data?.interval}
       data={data as unknown as Record<string, unknown>[]}
-      series={[{ key: metric, label: METRIC_OPTIONS.find((o) => o.value === metric)?.label ?? titleCase(metric) }]}
+      series={[{ key: metric, label: metricOptions(t).find((o) => o.value === metric)?.label ?? titleCase(metric) }]}
     />
   );
 }
 
 function BreakdownWidget({ dimension }: { dimension: BreakdownDimension }) {
+  const words = useTerms();
   const isPath = dimension === "path";
   const traffic = useScopedQuery("traffic", analyticsApi.traffic, [], { enabled: !isPath });
   const pages = useScopedQuery("pages", analyticsApi.pages, [], { enabled: isPath });
@@ -91,7 +102,11 @@ function BreakdownWidget({ dimension }: { dimension: BreakdownDimension }) {
   if (q.isError && !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} compact />;
   let items: { key: string; label: React.ReactNode; value: number }[] = [];
   if (isPath) {
-    items = (pages.data?.pages ?? []).map((p) => ({ key: p.path, label: <span className="font-medium">{p.path}</span>, value: p.pageviews }));
+    items = (pages.data?.pages ?? []).map((p) => ({
+      key: p.path,
+      label: <span className="font-medium">{words.pageName(p.path)}</span>,
+      value: p.pageviews,
+    }));
   } else {
     const t = traffic.data;
     switch (dimension) {
@@ -110,6 +125,13 @@ function BreakdownWidget({ dimension }: { dimension: BreakdownDimension }) {
       case "country":
         items = (t?.countries ?? []).map((r) => ({ key: r.country, label: countryName(r.country), value: r.visitors }));
         break;
+      default:
+        items = (t?.details[dimension] ?? []).map((r) => ({
+          key: r.value,
+          label: dimension === "language" ? languageLabel(r.value) : r.value,
+          value: r.visitors,
+        }));
+        break;
     }
   }
   items = [...items].sort((a, b) => b.value - a.value).slice(0, 8);
@@ -117,24 +139,33 @@ function BreakdownWidget({ dimension }: { dimension: BreakdownDimension }) {
   return (
     <>
       <BarList items={items.map((i, idx) => ({ ...i, key: `${i.key}-${idx}` }))} />
-      <div className="mt-2 text-right text-[12px] text-muted-foreground">{isPath ? "Pageviews" : "Visitors"}</div>
+      <div className="mt-2 text-right text-[12px] text-muted-foreground">{isPath ? words.Views : words.Visitors}</div>
     </>
   );
 }
 
 function FunnelWidget({ funnelId }: { funnelId: string | undefined }) {
+  const t = useTerms();
   const { href } = useWorkspace();
   const q = useScopedQuery("saved-funnel", (s) => analyticsApi.savedFunnel(s, funnelId!), [funnelId], { enabled: !!funnelId });
   if (!funnelId) return <NotSupported title="No funnel selected" description="Edit this widget and choose a saved funnel." />;
   if (q.isPending) return <LoadingChart height={200} />;
   if (q.isError && !q.data)
     return isNotFound(q.error) ? (
-      <EmptyState compact title="Funnel not found" description={<Link className="text-primary hover:underline" to={href("/funnels")}>The saved funnel may have been deleted.</Link>} />
+      <EmptyState
+        compact
+        title="Funnel not found"
+        description={
+          <Link className="text-primary hover:underline" to={href("/funnels")}>
+            The saved funnel may have been deleted.
+          </Link>
+        }
+      />
     ) : (
       <ErrorState error={q.error} onRetry={() => q.refetch()} compact />
     );
   if (!q.data || q.data.total_entered === 0) return <EmptyState compact title="Nobody entered this funnel in the period" />;
-  return <FunnelChart result={q.data} height={220} />;
+  return <FunnelChart result={q.data} height={220} noun={t.visitors} />;
 }
 
 function RetentionWidget({ interval }: { interval: RetentionInterval }) {
@@ -146,6 +177,7 @@ function RetentionWidget({ interval }: { interval: RetentionInterval }) {
 }
 
 function EventsWidget({ event }: { event?: string }) {
+  const t = useTerms();
   const list = useScopedQuery("events", analyticsApi.events, [], { enabled: !event });
   const detail = useScopedQuery("event-detail", (s) => analyticsApi.event(s, event!), [event], { enabled: !!event });
   if (event) {
@@ -156,10 +188,15 @@ function EventsWidget({ event }: { event?: string }) {
       <div>
         <div className="mb-3 text-[13px] text-muted-foreground">
           <span className="text-[22px] font-semibold text-foreground">{fmtInt(detail.data?.total)}</span> times, by {fmtInt(detail.data?.visitors)}{" "}
-          {detail.data?.visitors === 1 ? "visitor" : "visitors"}
+          {detail.data?.visitors === 1 ? t.visitor : t.visitors}
         </div>
         {ts.length ? (
-          <TimeseriesChart height={170} toggle={false} data={ts as unknown as Record<string, unknown>[]} series={[{ key: "count", label: eventLabel(event) }]} />
+          <TimeseriesChart
+            height={170}
+            toggle={false}
+            data={ts as unknown as Record<string, unknown>[]}
+            series={[{ key: "count", label: eventLabel(event, t.kind) }]}
+          />
         ) : (
           <EmptyState compact title="No occurrences" />
         )}
@@ -174,7 +211,7 @@ function EventsWidget({ event }: { event?: string }) {
     <BarList
       items={rows.map((r) => ({
         key: r.event,
-        label: eventLabel(r.event),
+        label: eventLabel(r.event, t.kind),
         value: r.count,
         secondary: fmtRelative(r.last_seen),
       }))}
@@ -198,10 +235,19 @@ export function WidgetView({ widget }: { widget: Widget }) {
     case "events":
       return <EventsWidget event={typeof c.event === "string" && c.event ? c.event : undefined} />;
     default:
-      return <NotSupported title={`Unsupported widget type “${String(widget.type)}”`} description="This widget type isn't supported by this version of the dashboard." />;
+      return (
+        <NotSupported
+          title={`Unsupported widget type “${String(widget.type)}”`}
+          description="This widget type isn't supported by this version of the dashboard."
+        />
+      );
   }
 }
 
 export function widgetSpan(w: Widget) {
-  return w.type === "metric" ? "md:col-span-1" : w.type === "retention" || w.type === "funnel" || w.type === "timeseries" ? "md:col-span-2" : "md:col-span-1";
+  return w.type === "metric"
+    ? "md:col-span-1"
+    : w.type === "retention" || w.type === "funnel" || w.type === "timeseries"
+      ? "md:col-span-2"
+      : "md:col-span-1";
 }

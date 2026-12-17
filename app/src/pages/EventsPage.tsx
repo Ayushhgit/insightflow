@@ -6,6 +6,7 @@ import { analyticsApi, projectApi } from "@/api/endpoints";
 import { errorMessage } from "@/api/client";
 import type { EventDefinition, EventListRow } from "@/api/types";
 import { useScopedQuery } from "@/hooks/useScopedQuery";
+import { useTerms } from "@/hooks/useTerms";
 import { hasRole, useProject, useWorkspace } from "@/hooks/useWorkspace";
 import { PageHeader } from "@/components/common/PageHeader";
 import { DataTable } from "@/components/common/DataTable";
@@ -33,18 +34,16 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { FormError } from "./auth/AuthLayout";
-import { eventLabel, fmtCompact, fmtDateTime, fmtInt, fmtRelative, isBuiltinEvent, titleCase, visitorLabel } from "@/lib/format";
-
-/** Friendly name: built-ins get their plain-language label, custom names become sentences. */
-function eventName(e: string) {
-  if (isBuiltinEvent(e)) return eventLabel(e);
-  const s = e.replace(/[_-]+/g, " ").trim();
-  return s ? s[0].toUpperCase() + s.slice(1) : e;
-}
+import { eventTitle, fmtCompact, fmtDateTime, fmtInt, fmtRelative, isBuiltinEvent, titleCase, visitorLabel } from "@/lib/format";
 
 function propValue(v: unknown): string {
   if (v === null || v === undefined || v === "") return "(empty)";
-  if (typeof v === "object") return Array.isArray(v) ? v.map(propValue).join(", ") : Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k}: ${propValue(x)}`).join(", ");
+  if (typeof v === "object")
+    return Array.isArray(v)
+      ? v.map(propValue).join(", ")
+      : Object.entries(v as Record<string, unknown>)
+          .map(([k, x]) => `${k}: ${propValue(x)}`)
+          .join(", ");
   return String(v);
 }
 
@@ -66,6 +65,7 @@ function PropList({ props, max = 4 }: { props: Record<string, unknown> | null; m
 
 function EventDetail({ event, onClose }: { event: string; onClose: () => void }) {
   const { href } = useWorkspace();
+  const t = useTerms();
   const q = useScopedQuery("event-detail", (s) => analyticsApi.event(s, event), [event]);
   const d = q.data;
   const [propKey, setPropKey] = useState<string | null>(null);
@@ -81,9 +81,15 @@ function EventDetail({ event, onClose }: { event: string; onClose: () => void })
     <section ref={ref} className="mb-10 scroll-mt-6 rounded-lg bg-accent/40 p-4 ring-1 ring-primary/25 sm:p-5">
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-[19px] font-semibold leading-snug">{eventName(event)}</h2>
+          <h2 className="text-[19px] font-semibold leading-snug">{eventTitle(event, t.kind)}</h2>
           <p className="text-[13.5px] text-muted-foreground">
-            {isBuiltinEvent(event) ? "Tracked automatically" : <>Sent by your site as <code className="font-mono text-[12.5px]">{event}</code></>}
+            {isBuiltinEvent(event) ? (
+              "Tracked automatically"
+            ) : (
+              <>
+                Sent by your {t.site} as <code className="font-mono text-[12.5px]">{event}</code>
+              </>
+            )}
           </p>
         </div>
         <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close event details">
@@ -101,7 +107,7 @@ function EventDetail({ event, onClose }: { event: string; onClose: () => void })
             loading={q.isPending}
             items={[
               { key: "total", label: "Times it happened", value: fmtInt(d?.total) },
-              { key: "visitors", label: "Visitors who did it", value: fmtInt(d?.visitors) },
+              { key: "visitors", label: `${t.Visitors} who did it`, value: fmtInt(d?.visitors) },
             ]}
           />
           <Card className="mt-4">
@@ -118,7 +124,7 @@ function EventDetail({ event, onClose }: { event: string; onClose: () => void })
                     data={(d?.timeseries ?? []) as unknown as Record<string, unknown>[]}
                     series={[
                       { key: "count", label: "Times" },
-                      { key: "visitors", label: "Visitors" },
+                      { key: "visitors", label: t.Visitors },
                     ]}
                   />
                 )}
@@ -161,9 +167,19 @@ function EventDetail({ event, onClose }: { event: string; onClose: () => void })
             loading={q.isPending}
             rowKey={(r, i) => `${r.session_id}-${i}`}
             columns={[
-              { key: "timestamp", header: "When", value: (r) => String(r.timestamp), cell: (r) => <span className="whitespace-nowrap">{fmtDateTime(r.timestamp)}</span> },
-              { key: "path", header: "Page", cell: (r) => <span className="font-medium">{r.path ?? "—"}</span> },
-              { key: "visitor_id", header: "Visitor", value: (r) => r.visitor_id, cell: (r) => <span className="whitespace-nowrap">{visitorLabel(r.visitor_id)}</span> },
+              {
+                key: "timestamp",
+                header: "When",
+                value: (r) => String(r.timestamp),
+                cell: (r) => <span className="whitespace-nowrap">{fmtDateTime(r.timestamp)}</span>,
+              },
+              { key: "path", header: t.Page, cell: (r) => <span className="font-medium">{r.path ? t.pageName(r.path) : "—"}</span> },
+              {
+                key: "visitor_id",
+                header: t.Visitor,
+                value: (r) => r.visitor_id,
+                cell: (r) => <span className="whitespace-nowrap">{visitorLabel(r.visitor_id, null, t.kind)}</span>,
+              },
               {
                 key: "props",
                 header: "Details",
@@ -175,8 +191,11 @@ function EventDetail({ event, onClose }: { event: string; onClose: () => void })
                 header: "",
                 sortable: false,
                 cell: (r) => (
-                  <Link className="whitespace-nowrap text-[13px] font-medium text-primary hover:underline" to={href(`/sessions/${encodeURIComponent(r.session_id)}`)}>
-                    Open visit
+                  <Link
+                    className="whitespace-nowrap text-[13px] font-medium text-primary hover:underline"
+                    to={href(`/sessions/${encodeURIComponent(r.session_id)}`)}
+                  >
+                    Open {t.visit}
                   </Link>
                 ),
               },
@@ -189,6 +208,7 @@ function EventDetail({ event, onClose }: { event: string; onClose: () => void })
 }
 
 function Definitions({ eventNames }: { eventNames: string[] }) {
+  const t = useTerms();
   const project = useProject();
   const { orgRole } = useWorkspace();
   const qc = useQueryClient();
@@ -259,12 +279,16 @@ function Definitions({ eventNames }: { eventNames: string[] }) {
             header: "Event",
             cell: (r) => (
               <div>
-                <div className="font-medium">{r.display_name || eventName(r.name)}</div>
+                <div className="font-medium">{r.display_name || eventTitle(r.name, t.kind)}</div>
                 <code className="font-mono text-[12px] text-muted-foreground">{r.name}</code>
               </div>
             ),
           },
-          { key: "description", header: "Description", cell: (r) => <span className="text-[13px] text-muted-foreground">{r.description || "—"}</span> },
+          {
+            key: "description",
+            header: "Description",
+            cell: (r) => <span className="text-[13px] text-muted-foreground">{r.description || "—"}</span>,
+          },
           {
             key: "is_conversion",
             header: "Conversion",
@@ -294,7 +318,9 @@ function Definitions({ eventNames }: { eventNames: string[] }) {
                   <AlertDialogContent>
                     <AlertDialogHeader>
                       <AlertDialogTitle>Remove the name for “{r.name}”?</AlertDialogTitle>
-                      <AlertDialogDescription>The events themselves are kept. Only the name, description and conversion setting are removed.</AlertDialogDescription>
+                      <AlertDialogDescription>
+                        The events themselves are kept. Only the name, description and conversion setting are removed.
+                      </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -324,7 +350,14 @@ function Definitions({ eventNames }: { eventNames: string[] }) {
               <FormError message={mutationError ? errorMessage(mutationError) : null} />
               <div className="space-y-1">
                 <Label htmlFor="def-name">Event</Label>
-                <Input id="def-name" list="def-events" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="signup_completed" />
+                <Input
+                  id="def-name"
+                  list="def-events"
+                  required
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="signup_completed"
+                />
                 <datalist id="def-events">
                   {eventNames.map((n) => (
                     <option key={n} value={n} />
@@ -333,7 +366,12 @@ function Definitions({ eventNames }: { eventNames: string[] }) {
               </div>
               <div className="space-y-1">
                 <Label htmlFor="def-display">Readable name</Label>
-                <Input id="def-display" value={form.display_name} placeholder="Signed up" onChange={(e) => setForm({ ...form, display_name: e.target.value })} />
+                <Input
+                  id="def-display"
+                  value={form.display_name}
+                  placeholder="Signed up"
+                  onChange={(e) => setForm({ ...form, display_name: e.target.value })}
+                />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="def-desc">Description</Label>
@@ -383,6 +421,7 @@ function EventTable({
   emptyDescription: string;
   exportName: string;
 }) {
+  const t = useTerms();
   return (
     <DataTable
       title={title}
@@ -397,18 +436,20 @@ function EventTable({
       pageSize={15}
       initialSort={{ key: "count", dir: "desc" }}
       onRowClick={(r) => onSelect(r.event)}
-      rowLabel={(r) => `Show details for ${eventName(r.event)}`}
+      rowLabel={(r) => `Show details for ${eventTitle(r.event, t.kind)}`}
       emptyTitle={emptyTitle}
       emptyDescription={emptyDescription}
       columns={[
         {
           key: "event",
           header: "Event",
-          value: (r) => eventName(r.event),
+          value: (r) => eventTitle(r.event, t.kind),
           cell: (r) => (
             <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="font-medium">{eventName(r.event)}</span>
-              {r.is_custom && eventName(r.event) !== r.event && <code className="font-mono text-[12px] text-muted-foreground max-sm:hidden">{r.event}</code>}
+              <span className="font-medium">{eventTitle(r.event, t.kind)}</span>
+              {r.is_custom && eventTitle(r.event, t.kind) !== r.event && (
+                <code className="font-mono text-[12px] text-muted-foreground max-sm:hidden">{r.event}</code>
+              )}
               {conversions.has(r.event) && (
                 <Badge variant="success">
                   <Target /> Conversion
@@ -418,8 +459,15 @@ function EventTable({
           ),
         },
         { key: "count", header: "Times", align: "right", bar: true, cell: (r) => fmtInt(r.count) },
-        { key: "visitors", header: "Visitors", align: "right", cell: (r) => fmtCompact(r.visitors) },
-        { key: "last_seen", header: "Last seen", align: "right", className: "max-sm:hidden", value: (r) => String(r.last_seen ?? ""), cell: (r) => <span className="whitespace-nowrap text-muted-foreground">{fmtRelative(r.last_seen)}</span> },
+        { key: "visitors", header: t.Visitors, align: "right", cell: (r) => fmtCompact(r.visitors) },
+        {
+          key: "last_seen",
+          header: "Last seen",
+          align: "right",
+          className: "max-sm:hidden",
+          value: (r) => String(r.last_seen ?? ""),
+          cell: (r) => <span className="whitespace-nowrap text-muted-foreground">{fmtRelative(r.last_seen)}</span>,
+        },
       ]}
     />
   );
@@ -427,6 +475,8 @@ function EventTable({
 
 export default function EventsPage() {
   const project = useProject();
+  const t = useTerms();
+  const isApp = t.kind === "app";
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "definitions" ? "definitions" : "events";
   const selected = params.get("event");
@@ -450,7 +500,10 @@ export default function EventsPage() {
 
   return (
     <div>
-      <PageHeader title="Events" description="What visitors do on your site: actions your site reports, and ones tracked automatically." />
+      <PageHeader
+        title="Events"
+        description={`What ${t.visitors} do ${isApp ? "in your app" : "on your site"}: actions your ${t.site} reports, and ones tracked automatically.`}
+      />
       <Tabs value={tab} onValueChange={(v) => set("tab", v)}>
         <TabsList>
           <TabsTrigger value="events">Activity</TabsTrigger>
@@ -460,7 +513,7 @@ export default function EventsPage() {
           {selected && <EventDetail key={selected} event={selected} onClose={() => set("event", null)} />}
           <EventTable
             title="Your events"
-            description={'Sent by your site\'s code, e.g. InsightFlow.track("signup_completed")'}
+            description={`Sent by your ${t.site}'s code, e.g. InsightFlow.track("signup_completed")`}
             exportName="custom-events"
             rows={custom}
             loading={q.isPending}
@@ -469,13 +522,17 @@ export default function EventsPage() {
             selected={selected}
             onSelect={(e) => set("event", e)}
             conversions={conversions}
-            emptyTitle="Your site hasn't sent any events yet"
+            emptyTitle={`Your ${t.site} hasn't sent any events yet`}
             emptyDescription={'Call InsightFlow.track("event_name") when something important happens, like a signup or a purchase.'}
           />
           <div className="h-4" />
           <EventTable
             title="Tracked automatically"
-            description="Clicks, forms, errors and page activity, captured without any code"
+            description={
+              isApp
+                ? "Taps, errors, screens and app starts, captured without any code"
+                : "Clicks, forms, errors and page activity, captured without any code"
+            }
             exportName="automatic-events"
             rows={automatic}
             loading={q.isPending}

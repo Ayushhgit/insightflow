@@ -20,7 +20,7 @@ export default function RegisterPage() {
   return (
     <AuthLayout
       title="Create your account"
-      subtitle="Next, you'll add your website and get a snippet to paste into it."
+      subtitle="Next, you'll add your website or app and get what to paste into it."
       footer={
         <>
           Already have an account?{" "}

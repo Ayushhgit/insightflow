@@ -2,6 +2,7 @@ import { useSearchParams } from "react-router-dom";
 import { Building2, CreditCard, FolderCog, UserRound, Users } from "lucide-react";
 import { PageHeader } from "@/components/common/PageHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useTerms } from "@/hooks/useTerms";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { ProjectTab } from "./ProjectTab";
 import { AccountTab, BillingTab, OrganizationTab, TeamTab } from "./OrgTabs";
@@ -12,6 +13,7 @@ type Tab = (typeof TABS)[number];
 export default function SettingsPage() {
   const [params, setParams] = useSearchParams();
   const { project, organizations, orgId } = useWorkspace();
+  const t = useTerms();
   const tab: Tab = (TABS as readonly string[]).includes(params.get("tab") ?? "") ? (params.get("tab") as Tab) : "project";
   const orgName = organizations.find((o) => o.id === orgId)?.name;
 
@@ -24,7 +26,7 @@ export default function SettingsPage() {
           tab === "project"
             ? project
               ? `How ${project.name} is tracked.`
-              : "No site selected."
+              : "Nothing selected yet."
             : tab === "account"
               ? "Your own sign-in and profile."
               : `Shared by everyone in ${orgName ?? "this organization"}.`
@@ -42,7 +44,7 @@ export default function SettingsPage() {
       >
         <TabsList>
           <TabsTrigger value="project">
-            <FolderCog /> Site
+            <FolderCog /> {t.Site}
           </TabsTrigger>
           <TabsTrigger value="team">
             <Users /> Team

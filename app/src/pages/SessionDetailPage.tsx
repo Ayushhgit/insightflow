@@ -1,15 +1,31 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, ChevronRight, Clock, FileText, Globe2, Link2, MousePointer2, MousePointerClick, Sparkle, Users, VideoOff, Zap } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ChevronRight,
+  Clock,
+  FileText,
+  Globe2,
+  Link2,
+  MousePointer2,
+  MousePointerClick,
+  Package,
+  Sparkle,
+  Users,
+  VideoOff,
+  Zap,
+} from "lucide-react";
 import { analyticsApi } from "@/api/endpoints";
 import { isNotFound } from "@/api/client";
 import type { Session, SessionEvent } from "@/api/types";
+import { useTerms } from "@/hooks/useTerms";
 import { useWorkspace } from "@/hooks/useWorkspace";
-import { MARKER_STYLE, ReplayPlayer, type MarkerKind, type ReplayMarker, type ReplayPlayerHandle } from "@/features/replay/ReplayPlayer";
+import { MARKER_STYLE, markerLabel, ReplayPlayer, type MarkerKind, type ReplayMarker, type ReplayPlayerHandle } from "@/features/replay/ReplayPlayer";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/common/StateViews";
 import { DeviceIcon } from "@/components/common/DeviceIcon";
-import { SignalBadges } from "./SessionsPage";
+import { deviceLine, SignalBadges } from "./SessionsPage";
 import { VisitorDetails } from "@/features/sessions/VisitorDetails";
 import { shortPlace } from "@/features/sessions/labels";
 import { Button } from "@/components/ui/button";
@@ -19,7 +35,20 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { DataTable } from "@/components/common/DataTable";
-import { channelLabel, eventLabel as builtinEventLabel, fmtClock, fmtDateTime, fmtDuration, fmtInt, isBuiltinEvent, orUnknown, plural, titleCase, toMs, visitorLabel } from "@/lib/format";
+import {
+  channelLabel,
+  eventLabel as builtinEventLabel,
+  fmtClock,
+  fmtDateTime,
+  fmtDuration,
+  fmtInt,
+  fmtMs,
+  isBuiltinEvent,
+  plural,
+  toMs,
+  visitorLabel,
+} from "@/lib/format";
+import type { Terms } from "@/lib/terms";
 import { cn } from "@/lib/utils";
 
 function markerKind(event: string): MarkerKind | null {
@@ -40,7 +69,29 @@ function markerKind(event: string): MarkerKind | null {
   }
 }
 
-const NOISY = new Set(["$mousemove", "$scroll", "$engagement", "$web_vitals", "$performance"]);
+const NOISY = new Set(["$mousemove", "$scroll", "$engagement", "$web_vitals", "$performance", "$pageleave"]);
+
+const isCrash = (e: SessionEvent) => e.event === "$exception" && !!e.props?.fatal;
+
+/** Time spent on each page or screen, by the id of its view event. */
+function timesSpent(events: SessionEvent[]): Map<string, number> {
+  const out = new Map<string, number>();
+  let open: { id: string; path: string | null; at: number } | null = null;
+  let last = 0;
+  for (const e of events) {
+    const at = toMs(e.timestamp);
+    if (at !== null) last = Math.max(last, at);
+    if (at === null || (e.event !== "$pageview" && e.event !== "$pageleave")) continue;
+    if (open && (e.event === "$pageview" || e.path === open.path)) {
+      const told = e.event === "$pageleave" ? e.props?.duration_ms : undefined;
+      out.set(open.id, typeof told === "number" ? told : at - open.at);
+      open = null;
+    }
+    if (e.event === "$pageview") open = { id: e.uuid, path: e.path, at };
+  }
+  if (open) out.set(open.id, last - open.at);
+  return out;
+}
 
 function str(v: unknown): string | null {
   return typeof v === "string" && v ? v : typeof v === "number" ? String(v) : null;
@@ -53,12 +104,18 @@ function propValue(v: unknown): string {
 }
 
 /** One-line description of what an event was about (page, element text, error message…). */
-function eventDetail(e: SessionEvent): string {
+function eventDetail(e: SessionEvent, t: Terms): string {
   const p = e.props ?? {};
   switch (e.event) {
     case "$pageview":
     case "$pageleave":
-      return e.path ?? e.url ?? "";
+      return e.path ? t.pageName(e.path) : (e.url ?? "");
+    case "$app_open": {
+      const took = typeof p.start_ms === "number" ? `Ready after ${fmtMs(p.start_ms)}` : p.cold === false ? "Came back to it" : null;
+      return [took, str(p.link)].filter(Boolean).join(", ");
+    }
+    case "$app_background":
+      return "";
     case "$click":
     case "$rageclick":
     case "$deadclick":
@@ -69,7 +126,7 @@ function eventDetail(e: SessionEvent): string {
       return str(p.url) ?? str(p.src) ?? "Resource failed";
     default: {
       const keys = Object.keys(p);
-      if (!keys.length) return e.path ?? "";
+      if (!keys.length) return e.path ? t.pageName(e.path) : "";
       return keys
         .slice(0, 3)
         .map((k) => `${k}: ${propValue(p[k])}`)
@@ -109,23 +166,30 @@ function Fact({ icon: Icon, children, title }: { icon: React.ComponentType<{ cla
 }
 
 /** The visit's context in one line of plain facts. */
-function Summary({ s }: { s: Session }) {
+function Summary({ s, t }: { s: Session; t: Terms }) {
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[14px] text-foreground/85">
       <Fact icon={Clock} title="Duration">
         {fmtDuration(s.duration_s)}
         {s.engaged_s !== null && s.engaged_s !== undefined && <span className="text-muted-foreground">({fmtDuration(s.engaged_s)} active)</span>}
       </Fact>
-      <Fact icon={FileText}>{plural(s.pageviews, "page")}</Fact>
+      <Fact icon={FileText}>{plural(s.pageviews, t.page)}</Fact>
       <span className="inline-flex items-center gap-1.5">
         <DeviceIcon type={s.device_type} className="size-4 text-muted-foreground" />
-        {[s.browser, s.os].filter(Boolean).join(" on ") || titleCase(orUnknown(s.device_type))}
+        {deviceLine(s)}
       </span>
+      {s.app?.v && (
+        <Fact icon={Package} title="App version">
+          Version {s.app.v}
+        </Fact>
+      )}
       <Fact icon={Globe2}>{shortPlace(s)}</Fact>
-      <Fact icon={Link2} title="Traffic source">
-        {channelLabel(s.channel)}
-        {s.referrer_domain && <span className="text-muted-foreground">({s.referrer_domain})</span>}
-      </Fact>
+      {(!s.app || s.channel !== "direct") && (
+        <Fact icon={Link2} title="Traffic source">
+          {channelLabel(s.channel)}
+          {s.referrer_domain && <span className="text-muted-foreground">({s.referrer_domain})</span>}
+        </Fact>
+      )}
       {s.rage_clicks + s.dead_clicks + s.errors > 0 && <SignalBadges s={s} size="md" />}
     </div>
   );
@@ -150,6 +214,7 @@ function Props({ props }: { props: Record<string, unknown> | null }) {
 export default function SessionDetailPage() {
   const { sessionId = "" } = useParams();
   const { projectId, href } = useWorkspace();
+  const terms = useTerms();
   const navigate = useNavigate();
   const playerRef = useRef<ReplayPlayerHandle>(null);
   const [now, setNow] = useState(0);
@@ -168,10 +233,7 @@ export default function SessionDetailPage() {
   });
 
   const session = detailQ.data?.session;
-  const events = useMemo(
-    () => [...(detailQ.data?.events ?? [])].sort((a, b) => (toMs(a.timestamp) ?? 0) - (toMs(b.timestamp) ?? 0)),
-    [detailQ.data],
-  );
+  const events = useMemo(() => [...(detailQ.data?.events ?? [])].sort((a, b) => (toMs(a.timestamp) ?? 0) - (toMs(b.timestamp) ?? 0)), [detailQ.data]);
   const replayEvents = replayQ.data?.events ?? [];
   const hasReplay = replayEvents.length > 1;
   const replayStart = useMemo(() => {
@@ -185,12 +247,14 @@ export default function SessionDetailPage() {
       const kind = markerKind(e.event);
       const t = toMs(e.timestamp);
       if (!kind || t === null) continue;
-      out.push({ id: e.uuid, offset: Math.max(0, t - replayStart), kind, label: eventDetail(e) || builtinEventLabel(e.event) });
+      const label = eventDetail(e, terms) || builtinEventLabel(e.event, terms.kind);
+      out.push({ id: e.uuid, offset: Math.max(0, t - replayStart), kind, label: isCrash(e) ? `Crash: ${label}` : label });
     }
     return out;
-  }, [events, replayStart]);
+  }, [events, replayStart, terms]);
 
   const listed = showAll ? events : events.filter((e) => !NOISY.has(e.event));
+  const spent = useMemo(() => timesSpent(events), [events]);
   const activeIdx = useMemo(() => {
     if (!hasReplay) return -1;
     let idx = -1;
@@ -233,25 +297,25 @@ export default function SessionDetailPage() {
       <header className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
           <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.015em]">
-            {session ? visitorLabel(session.visitor_id, session.user_id) : <Skeleton className="h-8 w-48" />}
+            {session ? visitorLabel(session.visitor_id, session.user_id, terms.kind) : <Skeleton className="h-8 w-48" />}
           </h1>
           {session && (
             <p className="mt-1 text-[14px] text-muted-foreground">
-              {session.is_new ? "First visit" : "Returning visitor"}, {fmtDateTime(session.start)}
+              {session.is_new ? `First ${terms.visit}` : `Returning ${terms.visitor}`}, {fmtDateTime(session.start)}
             </p>
           )}
         </div>
         {session && (
           <Button variant="outline" size="sm" asChild>
             <Link to={href("/sessions", { visitor_id: session.visitor_id })}>
-              <Users /> All visits by this visitor
+              <Users /> All {terms.visits} by this {terms.visitor}
             </Link>
           </Button>
         )}
       </header>
       {session && (
         <div className="mb-5">
-          <Summary s={session} />
+          <Summary s={session} t={terms} />
         </div>
       )}
 
@@ -260,7 +324,13 @@ export default function SessionDetailPage() {
           {replayQ.isPending ? (
             <Skeleton className="w-full rounded-lg" style={{ height: `calc(${replayHeight} + 120px)` }} />
           ) : hasReplay ? (
-            <ReplayPlayer ref={playerRef} events={replayEvents} markers={markers} onTime={setNow} />
+            <ReplayPlayer
+              ref={playerRef}
+              events={replayEvents}
+              markers={markers}
+              onTime={setNow}
+              touch={session?.device_type === "mobile" || session?.device_type === "tablet"}
+            />
           ) : replayQ.isError && !isNotFound(replayQ.error) ? (
             <Card>
               <ErrorState error={replayQ.error} onRetry={() => replayQ.refetch()} />
@@ -269,11 +339,13 @@ export default function SessionDetailPage() {
             <Card>
               <EmptyState
                 icon={<VideoOff />}
-                title="This visit wasn't recorded"
+                title={`This ${terms.visit} wasn't recorded`}
                 description={
                   <>
-                    Recording may be off, this visit fell outside the replay sample, or the browser blocked the recorder. The timeline and details
-                    are still here.{" "}
+                    {session?.app
+                      ? "Recording may be off, or this session fell outside the replay sample."
+                      : "Recording may be off, this visit fell outside the replay sample, or the browser blocked the recorder."}{" "}
+                    The timeline and details are still here.{" "}
                     <Link to={href("/settings", { tab: "project" })} className="text-primary hover:underline">
                       Replay settings
                     </Link>
@@ -313,12 +385,15 @@ export default function SessionDetailPage() {
                   const kind = markerKind(e.event);
                   const t = toMs(e.timestamp);
                   const offset = t !== null ? Math.max(0, t - replayStart) : 0;
-                  const label = eventDetail(e);
+                  const ms = spent.get(e.uuid);
+                  const label = [eventDetail(e, terms), ms && ms >= 1000 ? fmtDuration(ms / 1000) : ""].filter(Boolean).join(", ");
                   const content = (
                     <>
                       <EventIcon kind={kind} className="mt-0.5" />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13.5px] font-medium">{kind && kind !== "custom" ? MARKER_STYLE[kind].label : builtinEventLabel(e.event)}</span>
+                        <span className="block truncate text-[13.5px] font-medium">
+                          {isCrash(e) ? "Crash" : kind && kind !== "custom" ? markerLabel(kind, terms) : builtinEventLabel(e.event, terms.kind)}
+                        </span>
                         {label && (
                           <span className="block truncate text-[12.5px] text-muted-foreground" title={label}>
                             {label}
@@ -355,9 +430,9 @@ export default function SessionDetailPage() {
 
       <Card className="mt-4">
         <CardHeader>
-          <CardTitle>Visit details</CardTitle>
+          <CardTitle>{terms.kind === "app" ? "Session" : "Visit"} details</CardTitle>
         </CardHeader>
-        <div className="px-5 pb-5">{session ? <VisitorDetails s={session} sessionId={sessionId} /> : <LoadingRows rows={4} />}</div>
+        <div className="px-5 pb-5">{session ? <VisitorDetails s={session} sessionId={sessionId} t={terms} /> : <LoadingRows rows={4} />}</div>
       </Card>
 
       <Collapsible className="mt-4">
@@ -371,7 +446,7 @@ export default function SessionDetailPage() {
         <CollapsibleContent className="mt-2">
           <DataTable
             title="Raw event log"
-            description="Every event the tracker sent during this visit, including background ones"
+            description={`Every event the tracker sent during this ${terms.visit}, including background ones`}
             exportName={`session-${sessionId}-events`}
             rows={events}
             loading={detailQ.isPending}
@@ -396,12 +471,12 @@ export default function SessionDetailPage() {
                 header: "Event",
                 cell: (r) => (
                   <span className="whitespace-nowrap">
-                    {builtinEventLabel(r.event)}
+                    {builtinEventLabel(r.event, terms.kind)}
                     {isBuiltinEvent(r.event) && <span className="ml-1.5 font-mono text-[11.5px] text-muted-foreground">{r.event}</span>}
                   </span>
                 ),
               },
-              { key: "path", header: "Page", cell: (r) => <span className="whitespace-nowrap">{r.path ?? "—"}</span> },
+              { key: "path", header: terms.Page, cell: (r) => <span className="whitespace-nowrap">{r.path ? terms.pageName(r.path) : "—"}</span> },
               {
                 key: "props",
                 header: "Details",

@@ -29,7 +29,7 @@ export function AuthLayout({ title, subtitle, children, footer }: { title: strin
           </ul>
         </div>
         <p className="max-w-sm text-[14px] text-white/60">
-          Visits, recordings, heatmaps and funnels for your website. What people type is hidden by default.
+          Visits, recordings, heatmaps and funnels for your website or app. What people type is hidden by default.
         </p>
       </div>
       <div className="flex flex-col">

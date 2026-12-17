@@ -3,6 +3,7 @@
  * the values it is based on; thresholds and minimum sample sizes keep noise out.
  */
 import type { Insight, InsightSeverity, InsightsResponse } from "@/api/types";
+import { termsFor, type Terms } from "@/lib/terms";
 import type { Analysis } from "./analysis";
 import { bounced } from "./ctx";
 import { iso, pct, round, count } from "./util";
@@ -23,7 +24,7 @@ function ins(
   return { id: `${kind}:${metric}:${title}`.slice(0, 120), kind, severity, title, description, metric, current, previous, change_pct: change, link };
 }
 
-export async function generateInsights(a: Analysis): Promise<InsightsResponse> {
+export async function generateInsights(a: Analysis, t: Terms = termsFor("web")): Promise<InsightsResponse> {
   const out: Insight[] = [];
   const [ctx, prev] = await Promise.all([a.ctx(), a.prev()]);
   const ov = await a.overview(true);
@@ -39,8 +40,8 @@ export async function generateInsights(a: Analysis): Promise<InsightsResponse> {
       ins(
         "traffic_change",
         down ? "warning" : "info",
-        `Visitors ${down ? "dropped" : "grew"} ${Math.abs(ch)}% vs previous period`,
-        `${m.visitors.previous} → ${m.visitors.value} unique visitors.` + (src ? ` Largest source this period: ${src.channel} (${src.sessions} sessions).` : ""),
+        `${t.Visitors} ${down ? "dropped" : "grew"} ${Math.abs(ch)}% vs previous period`,
+        `${m.visitors.previous} → ${m.visitors.value} unique ${t.visitors}.` + (src ? ` Largest source this period: ${src.channel} (${src.sessions} sessions).` : ""),
         "visitors",
         m.visitors.value,
         m.visitors.previous,
@@ -70,13 +71,13 @@ export async function generateInsights(a: Analysis): Promise<InsightsResponse> {
   const pageRows = (await a.pages()).pages.filter((p) => p.pageviews >= 15);
   for (const p of [...pageRows].sort((x, y) => y.exits / y.pageviews - x.exits / x.pageviews).slice(0, 2)) {
     const rate = round((100 * p.exits) / p.pageviews, 1);
-    if (rate >= 55 && p.path !== "/") {
+    if (rate >= 55 && p.path !== "/" && !(t.kind === "app" && p.path === ov.top_pages[0]?.path)) {
       out.push(
         ins(
           "high_abandonment_page",
           "warning",
-          `${rate}% of views of ${p.path} end the session`,
-          `${p.exits} exits out of ${p.pageviews} pageviews; avg scroll depth ${p.avg_scroll_pct ?? "n/a"}%.`,
+          `${rate}% of views of ${t.pagePhrase(p.path)} end the session`,
+          `${p.exits} exits out of ${count(p.pageviews, t.view)}` + (t.kind === "app" ? "." : `; avg scroll depth ${p.avg_scroll_pct ?? "n/a"}%.`),
           "exit_rate",
           rate,
           null,
@@ -96,8 +97,8 @@ export async function generateInsights(a: Analysis): Promise<InsightsResponse> {
       ins(
         "frustration",
         "warning",
-        `${share}% of sessions contain rage clicks`,
-        `${count(fr.rage_clicks, "rage click")} across ${count(fr.sessions_with_rage, "session")}.` + (top ? ` Most affected: ${top.text ? `“${top.text}”` : top.selector} on ${top.path === "/" ? "the home page" : top.path}.` : ""),
+        `${share}% of sessions contain rage ${t.clicks}`,
+        `${count(fr.rage_clicks, `rage ${t.click}`)} across ${count(fr.sessions_with_rage, "session")}.` + (top ? ` Most affected: ${top.text ? `“${top.text}”` : top.selector} on ${t.pagePhrase(top.path)}.` : ""),
         "rage_session_pct",
         share,
         null,
@@ -146,7 +147,7 @@ export async function generateInsights(a: Analysis): Promise<InsightsResponse> {
       ins(
         "error_spike",
         curErr >= 3 * Math.max(prevErr, 1) ? "critical" : "warning",
-        `JavaScript errors up to ${curErr} (from ${prevErr})`,
+        `${t.kind === "app" ? "Errors" : "JavaScript errors"} up to ${curErr} (from ${prevErr})`,
         "Investigate the top errors in Performance → Errors.",
         "errors",
         curErr,
@@ -158,6 +159,37 @@ export async function generateInsights(a: Analysis): Promise<InsightsResponse> {
   }
 
   const perf = await a.performance();
+  if (perf.app && perf.app.sessions >= MIN_SESSIONS && perf.app.crash_free_pct !== null && perf.app.crash_free_pct < 99) {
+    const worst = perf.app.by_version.filter((v) => v.sessions >= 5).sort((x, y) => (x.crash_free_pct ?? 100) - (y.crash_free_pct ?? 100))[0];
+    out.push(
+      ins(
+        "crashes",
+        perf.app.crash_free_pct < 97 ? "critical" : "warning",
+        `${round(100 - perf.app.crash_free_pct, 1)}% of sessions crash`,
+        `${count(perf.app.crashes, "crash", "crashes")} in ${count(perf.app.sessions, "session")}.` + (worst && perf.app.by_version.length > 1 ? ` Version ${worst.value} is the least stable, with ${round(worst.crash_free_pct ?? 0, 1)}% crash-free sessions.` : ""),
+        "crash_free_pct",
+        perf.app.crash_free_pct,
+        null,
+        null,
+        "/performance",
+      ),
+    );
+  }
+  if (perf.app && perf.app.start_samples >= MIN_SESSIONS && (perf.app.start_p90 ?? 0) > 5000) {
+    out.push(
+      ins(
+        "slow_start",
+        "warning",
+        `One start in ten takes over ${round(perf.app.start_p90! / 1000, 1)} seconds`,
+        `The typical start takes ${round((perf.app.start_p50 ?? 0) / 1000, 1)} seconds. People often give up on an app that takes more than 5.`,
+        "start_p90",
+        perf.app.start_p90,
+        null,
+        null,
+        "/performance",
+      ),
+    );
+  }
   for (const page of perf.by_page.filter((x) => (x.lcp ?? 0) > 4000 && x.samples >= 5).slice(0, 2)) {
     out.push(
       ins(
@@ -182,7 +214,7 @@ export async function generateInsights(a: Analysis): Promise<InsightsResponse> {
         ins(
           "retention_change",
           change < 0 ? "warning" : "info",
-          `Day-7 visitor retention ${change < 0 ? "fell" : "rose"} ${Math.abs(change)}%`,
+          `Day-7 ${t.visitor} retention ${change < 0 ? "fell" : "rose"} ${Math.abs(change)}%`,
           `D7 retention ${d7Prev}% → ${d7}%.`,
           "d7_retention",
           d7,

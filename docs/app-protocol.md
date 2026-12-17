@@ -11,7 +11,8 @@ Server side: `app/worker/ingest.ts`, `app/worker/do/sessionize.ts`. Data model: 
 
 `POST {apiHost}/i` with `Content-Type: text/plain`. No authentication header: the project's public key is in the body.
 
-Line 1 is JSON, ended by `\n`. Replay frames may follow (see [Pictures and replay](#pictures-and-replay)).
+Line 1 is JSON, ended by `\n`. Replay frames may follow (see [Pictures and replay](#pictures-and-replay)); without them, the
+JSON may also span several lines.
 
 ```json
 {

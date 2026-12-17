@@ -3,6 +3,7 @@
  * tool list) can only call the whitelisted tools below; this module runs them over the project's data in the browser
  * and sends back the results. Without a model configured, a rules engine answers from the same tools.
  */
+import { termsFor, type Terms } from "@/lib/terms";
 import { AI_MAX_RESULT_CHARS, AI_MAX_ROUNDS } from "../../shared/ai";
 import type { AskResponse, FunnelBreakdown, FunnelStep } from "@/api/types";
 import { ApiError } from "@/api/client";
@@ -62,6 +63,7 @@ export const TOOLS: Record<string, Tool> = {
         landing_page: t.landing_pages,
         exit_page: t.exit_pages,
         utm_campaign: t.utm,
+        ...t.details,
       };
       return { dimension: dim, rows: top(map[dim] ?? t.channels, 15) };
     },
@@ -182,6 +184,7 @@ export const TOOLS: Record<string, Tool> = {
     async run(a) {
       const p = await a.performance();
       return {
+        ...(p.app ? { app_health: { ...p.app, timeseries: undefined, by_version: top(p.app.by_version, 8), by_model: top(p.app.by_model, 8) } } : {}),
         vitals: p.vitals,
         slowest_pages: p.by_page
           .filter((x) => x.lcp)
@@ -242,6 +245,15 @@ export class EvidenceLog {
 
 // ------------------------------------------------------------------ rules engine
 
+/** Words in a question that ask who the people are, and the breakdown that answers it. */
+const WHO: [RegExp, string][] = [
+  [/\bcountr(y|ies)\b/, "country"],
+  [/\b(city|cities|towns?)\b/, "city"],
+  [/\blanguages?\b/, "language"],
+  [/\b(phones?|models?)\b/, "model"],
+  [/\bversions?\b/, "browser"],
+];
+
 export function route(question: string): [string, Args][] {
   const q = question.toLowerCase();
   const has = (...ws: string[]) => ws.some((w) => q.includes(w));
@@ -252,10 +264,11 @@ export function route(question: string): [string, Args][] {
     plan.push(["get_frustration_signals", {}]);
     plan.push(["find_sessions", { has_rage: true, ...(q.includes("mobile") ? { device_type: "mobile" } : {}), limit: 8 }]);
   }
-  if (has("click")) plan.push(["get_click_targets", {}]);
+  if (has("click", "tap")) plan.push(["get_click_targets", {}]);
   if (has("landing")) plan.push(["get_traffic_breakdown", { dimension: "landing_page" }]);
   if (has("source", "channel", "referr", "campaign")) plan.push(["get_conversion_by_dimension", { dimension: "channel" }], ["get_traffic_breakdown", { dimension: "channel" }]);
-  if (has("slow", "performance", "vital", "speed", "lcp", "load")) plan.push(["get_performance", {}]);
+  if (has("slow", "performance", "vital", "speed", "lcp", "load", "crash", "start")) plan.push(["get_performance", {}]);
+  for (const [words, dimension] of WHO) if (words.test(q)) plan.push(["get_traffic_breakdown", { dimension }]);
   if (has("retention", "retain", "come back", "returning")) plan.push(["get_retention", { interval: "day" }]);
   if (has("journey", "path", "navigate", "flow")) plan.push(["get_user_journeys", {}]);
   if (has("changed", "change", "last week", "compare", "trend", "decrease", "increase", "drop") || !plan.length) {
@@ -277,19 +290,21 @@ const fmt = (v: unknown): string => {
   return String(v);
 };
 
-const METRIC_LABELS: Record<string, string> = {
-  visitors: "Unique visitors",
+const metricLabels = (t: Terms): Record<string, string> => ({
+  visitors: `Unique ${t.visitors}`,
   sessions: "Sessions",
-  pageviews: "Pageviews",
+  pageviews: t.Views,
   avg_engagement_s: "Avg engagement (s)",
-  pages_per_session: "Pages / session",
+  pages_per_session: `${t.Pages} / session`,
   bounce_rate: "Bounce rate (%)",
-  returning_pct: "Returning visitors (%)",
+  returning_pct: `Returning ${t.visitors} (%)`,
   conversion_rate: "Conversion rate (%)",
-};
+  crash_free_pct: "Crash-free sessions (%)",
+});
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export async function askRules(a: Analysis, question: string, note?: string): Promise<AskResponse> {
+export async function askRules(a: Analysis, question: string, note?: string, t: Terms = termsFor("web")): Promise<AskResponse> {
+  const on = (path: string) => (t.kind === "app" ? `the ${t.pageName(path)} screen` : path);
   const log = new EvidenceLog();
   const res: Record<string, any> = {};
   for (const [name, args] of route(question)) {
@@ -306,9 +321,9 @@ export async function askRules(a: Analysis, question: string, note?: string): Pr
   if (res.get_overview) {
     const m = res.get_overview.metrics;
     const moved: string[] = [];
-    for (const [k, label] of Object.entries(METRIC_LABELS)) {
+    for (const [k, label] of Object.entries(metricLabels(t))) {
       const cur = m[k];
-      if (cur.value === null) continue;
+      if (!cur || cur.value === null) continue;
       facts.push({ label, value: `${fmt(cur.value)} (prev ${fmt(cur.previous)}, ${fmt(cur.change_pct)}% change)` });
       if (cur.change_pct !== null && Math.abs(cur.change_pct) >= 10) {
         moved.push(`**${label}** ${cur.change_pct > 0 ? "up" : "down"} ${Math.abs(cur.change_pct)}% (${fmt(cur.previous)} → ${fmt(cur.value)})`);
@@ -331,46 +346,60 @@ export async function askRules(a: Analysis, question: string, note?: string): Pr
   if (res.get_pages) {
     const pages = res.get_pages.pages.slice(0, 5);
     if (pages.length) {
-      lines.push("**Highest exit rates (pages with ≥5 views):** " + pages.map((p: any) => `\`${p.path}\` ${p.exit_rate}%`).join(", "));
-      hypotheses.push(`\`${pages[0].path}\` may be losing visitors due to content or friction; check its scroll and click heatmaps.`);
+      lines.push(`**Highest exit rates (${t.pages} with ≥5 views):** ` + pages.map((p: any) => `\`${t.pageName(p.path)}\` ${p.exit_rate}%`).join(", "));
+      hypotheses.push(`\`${t.pageName(pages[0].path)}\` may be losing ${t.visitors} due to content or friction; check its ${t.kind === "app" ? "tap heatmap" : "scroll and click heatmaps"}.`);
     }
   }
   if (res.get_frustration_signals) {
     const f = res.get_frustration_signals.frustration;
     lines.push(
-      `**Frustration:** ${count(f.rage_clicks, "rage click")}, ${count(f.dead_clicks, "dead click")}, ${count(f.errors, "JavaScript error")}; ${f.sessions_with_rage} of ${count(f.total_sessions, "session")} had rage clicks.`,
+      `**Frustration:** ${count(f.rage_clicks, `rage ${t.click}`)}, ${count(f.dead_clicks, `dead ${t.click}`)}, ${count(f.errors, t.kind === "app" ? "error" : "JavaScript error")}; ${f.sessions_with_rage} of ${count(f.total_sessions, "session")} had rage ${t.clicks}.`,
     );
     const rage = res.get_frustration_signals.top_rage_elements;
     if (rage.length) {
-      lines.push("Most rage-clicked: " + rage.slice(0, 3).map((r: any) => `\`${r.selector}\` on ${r.path} (${r.count})`).join(", "));
-      hypotheses.push(`\`${rage[0].selector}\` may look interactive but respond slowly or not at all.`);
+      lines.push(`Most rage-${t.clicked}: ` + rage.slice(0, 3).map((r: any) => `\`${r.text || r.selector}\` on ${on(r.path)} (${r.count})`).join(", "));
+      hypotheses.push(`\`${rage[0].text || rage[0].selector}\` may look interactive but respond slowly or not at all.`);
     }
   }
   if (res.get_click_targets) {
     const els = res.get_click_targets.elements.slice(0, 5);
-    if (els.length) lines.push("**Most clicked:** " + els.map((e: any) => `\`${e.text || e.selector}\` on ${e.path} (${e.clicks})`).join(", "));
+    if (els.length) lines.push(`**Most ${t.clicked}:** ` + els.map((e: any) => `\`${e.text || e.selector}\` on ${on(e.path)} (${e.clicks})`).join(", "));
   }
   if (res.get_traffic_breakdown) {
     const r = res.get_traffic_breakdown;
     const rows = r.rows.slice(0, 5);
     if (rows.length) {
       const key = Object.keys(rows[0])[0];
-      lines.push(`**Top ${r.dimension}:** ` + rows.map((x: any) => `\`${x[key] || "(none)"}\` ${x.sessions ?? x.visitors}`).join(", "));
+      const named = r.dimension === "browser" && t.kind === "app" ? "version" : r.dimension.replace("_", " ");
+      lines.push(`**Top ${named}:** ` + rows.map((x: any) => `\`${x[key] || "(none)"}\` ${x.sessions ?? x.visitors}`).join(", "));
     }
   }
   if (res.get_performance) {
+    const health = res.get_performance.app_health;
+    if (health) {
+      lines.push(
+        `**App health:** ${fmt(health.crash_free_pct)}% crash-free sessions, ${count(health.crashes, "crash", "crashes")}` +
+          (health.start_p50 === null ? "." : `; a typical start takes ${fmt(health.start_p50)} ms, one in ten over ${fmt(health.start_p90)} ms.`),
+      );
+      const crashes = res.get_performance.errors.filter((e: any) => e.crashes).slice(0, 3);
+      if (crashes.length) lines.push("**What crashes:** " + crashes.map((e: any) => `\`${e.message}\` (${e.crashes})`).join(", "));
+      const least = (rows: any[]) => rows.filter((r) => r.sessions >= 5 && r.crash_free_pct < 100).sort((x, y) => x.crash_free_pct - y.crash_free_pct).slice(0, 3);
+      for (const [name, rows] of [["versions", least(health.by_version)], ["devices", least(health.by_model)]] as const) {
+        if (rows.length) lines.push(`**Least stable ${name}:** ` + rows.map((r) => `\`${r.value}\` ${fmt(r.crash_free_pct)}% crash-free`).join(", "));
+      }
+    }
     const v = res.get_performance.vitals;
-    lines.push("**Core Web Vitals (p75):** " + Object.entries(v).map(([k, x]: [string, any]) => `${k.toUpperCase()} ${fmt(x.p75)}`).join(", "));
+    if (!health || Object.values(v).some((x: any) => x.samples)) lines.push("**Core Web Vitals (p75):** " + Object.entries(v).map(([k, x]: [string, any]) => `${k.toUpperCase()} ${fmt(x.p75)}`).join(", "));
     const slow = res.get_performance.slowest_pages.slice(0, 3);
     if (slow.length) lines.push("Slowest pages by LCP: " + slow.map((p: any) => `\`${p.path}\` ${fmt(p.lcp)}ms`).join(", "));
   }
   if (res.get_retention) {
     const s = res.get_retention.summary;
-    lines.push(`**Visitor retention:** D1 ${fmt(s.d1)}%, D7 ${fmt(s.d7)}%, D30 ${fmt(s.d30)}%.`);
+    lines.push(`**${t.Visitor} retention:** D1 ${fmt(s.d1)}%, D7 ${fmt(s.d7)}%, D30 ${fmt(s.d30)}%.`);
   }
   if (res.get_user_journeys) {
     const tp = res.get_user_journeys.top_paths.slice(0, 3);
-    if (tp.length) lines.push("**Common journeys:** " + tp.map((p: any) => p.path.join(" → ") + ` (${p.sessions})`).join("; "));
+    if (tp.length) lines.push("**Common journeys:** " + tp.map((p: any) => p.path.map(t.pageName).join(" → ") + ` (${p.sessions})`).join("; "));
   }
   lines.push(
     "\n_" +
@@ -412,10 +441,13 @@ interface FinalAnswer {
   session_ids: string[];
 }
 
-export async function askModel(a: Analysis, question: string, site: string, call: CallModel): Promise<AskResponse> {
+export async function askModel(a: Analysis, question: string, site: string, call: CallModel, t: Terms = termsFor("web")): Promise<AskResponse> {
   const c = await a.ctx();
   const context =
-    `Website: ${site || "unknown"}. Date range: ${a.from} to ${a.to} (inclusive, UTC). ` +
+    (t.kind === "app"
+      ? `App: ${site || "unknown"}. It is a mobile or desktop app, so pages are its screens, clicks are taps, visitors are users, and the "browser" dimension holds the app version. `
+      : `Website: ${site || "unknown"}. `) +
+    `Date range: ${a.from} to ${a.to} (inclusive, UTC). ` +
     `Conversion events configured: ${c.conv.size ? [...c.conv].sort().join(", ") : "none"}. ` +
     `Active filters: ${a.filters.length ? JSON.stringify(a.filters) : "none"}.`;
   const messages: unknown[] = [{ role: "user", content: `${context}\n\nQuestion: ${question}` }];
@@ -452,7 +484,7 @@ export async function askModel(a: Analysis, question: string, site: string, call
     messages.push({ role: "user", content: results });
   }
   // Guard against ungrounded answers: the model must have looked at data.
-  if (!log.evidence.length) return askRules(a, question, "The AI model answered without looking at any data, so this answer comes from the rules engine instead.");
+  if (!log.evidence.length) return askRules(a, question, "The AI model answered without looking at any data, so this answer comes from the rules engine instead.", t);
   const f: FinalAnswer = final ?? { answer_markdown: lastText || "I could not complete the analysis.", facts: [], hypotheses: [], session_ids: [] };
   let sessions = (f.session_ids ?? []).filter((id) => log.sessions.has(id)).map((id) => ({ session_id: id, reason: log.sessions.get(id)! }));
   if (!sessions.length) sessions = [...log.sessions].slice(0, 5).map(([session_id, reason]) => ({ session_id, reason }));
@@ -469,12 +501,12 @@ export async function askModel(a: Analysis, question: string, site: string, call
 }
 
 /** Model answer when one is configured; otherwise, or when the model call fails, the rules engine. */
-export async function ask(a: Analysis, question: string, site: string, llm: boolean, call: CallModel): Promise<AskResponse> {
-  if (!llm) return askRules(a, question);
+export async function ask(a: Analysis, question: string, site: string, llm: boolean, call: CallModel, t: Terms = termsFor("web")): Promise<AskResponse> {
+  if (!llm) return askRules(a, question, undefined, t);
   try {
-    return await askModel(a, question, site, call);
+    return await askModel(a, question, site, call, t);
   } catch (e) {
     const why = e instanceof ApiError || e instanceof Error ? e.message : "unknown error";
-    return askRules(a, question, `The AI model could not answer (${why}), so this answer comes from the rules engine.`);
+    return askRules(a, question, `The AI model could not answer (${why}), so this answer comes from the rules engine.`, t);
   }
 }
