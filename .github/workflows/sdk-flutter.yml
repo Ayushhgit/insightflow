@@ -1,0 +1,56 @@
+name: Flutter SDK
+
+on:
+  push:
+    branches: [main, apps, apps-flutter]
+    paths:
+      - sdks/flutter/**
+      - examples/flutter/**
+      - e2e/apps/**
+      - .github/actions/server/**
+      - .github/workflows/sdk-flutter.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-flutter-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Analyze and test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: newest Flutter, os: ubuntu-latest, flutter: "" }
+          - { name: oldest Flutter, os: ubuntu-latest, flutter: 3.24.0 }
+          - { name: Windows, os: windows-latest, flutter: "" }
+    defaults:
+      run:
+        working-directory: sdks/flutter
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ matrix.flutter }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - name: Format
+        if: matrix.name == 'newest Flutter'
+        run: |
+          dart format .
+          git diff > "$RUNNER_TEMP/format.patch"
+          git diff --exit-code
+      - uses: actions/upload-artifact@v7
+        if: failure() && matrix.name == 'newest Flutter'
+        with:
+          name: format
+          path: ${{ runner.temp }}/format.patch
