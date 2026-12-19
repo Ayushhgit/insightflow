@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { stretchPassword } from "../../shared/kdf";
 import { dayOf, type SessionRecord } from "../../shared/model";
 import { parseUA } from "../../worker/enrich";
+import { smallProps } from "../../worker/do/sessionize";
 import { projectStub } from "../../worker/projects-cache";
 
 const ORIGIN = "http://insightflow.test";
@@ -385,6 +386,18 @@ describe("ingest", () => {
     expect(model("Dalvik/2.1.0 (Linux; U; Android 14; moto g54 5G Build/U1TDS34.94-12-9)")).toBe("moto g54 5G");
     expect(model(IPHONE)).toBe("iPhone");
     for (const ua of [android("Linux; Android 10; K"), "Mozilla/5.0 (Android 14; Mobile; rv:131.0) Gecko/131.0 Firefox/131.0", CHROME]) expect(model(ua)).toBe("");
+  });
+
+  it("keeps an error's message in the session log when its stack is too long", () => {
+    const stack = "at f (cart.tsx:88:12)\n".repeat(200);
+    expect(smallProps({ message: "TypeError: Cart total is not a number", source: "cart.tsx:88", stack, fatal: true })).toEqual({
+      message: "TypeError: Cart total is not a number",
+      source: "cart.tsx:88",
+      fatal: true,
+      _truncated: true,
+    });
+    expect(smallProps({ note: "x".repeat(5000) })).toEqual({ note: `${"x".repeat(200)}…`, _truncated: true });
+    expect(smallProps({ a: 1 })).toEqual({ a: 1 });
   });
 
   it("reads the iOS version from Safari's own version once WebKit froze the system's", () => {
