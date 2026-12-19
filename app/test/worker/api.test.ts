@@ -7,6 +7,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { stretchPassword } from "../../shared/kdf";
 import { dayOf, type SessionRecord } from "../../shared/model";
+import { parseUA } from "../../worker/enrich";
 import { projectStub } from "../../worker/projects-cache";
 
 const ORIGIN = "http://insightflow.test";
@@ -375,6 +376,17 @@ describe("ingest", () => {
     expect(await clicks()).toBe(1);
   });
 
+  it("reads the phone's model from user agents that still have it", () => {
+    const android = (inside: string) => `Mozilla/5.0 (${inside}) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36`;
+    const model = (ua: string) => parseUA(ua).model;
+    expect(model(android("Linux; Android 14; Pixel 8 Build/UD1A.230803.041; wv"))).toBe("Pixel 8"); // a web view
+    expect(model(android("Linux; Android 13; SAMSUNG SM-S918B"))).toBe("SM-S918B");
+    expect(model(android("Linux; U; Android 12; en-in; CPH2205 Build/SP1A.210812.016"))).toBe("CPH2205");
+    expect(model("Dalvik/2.1.0 (Linux; U; Android 14; moto g54 5G Build/U1TDS34.94-12-9)")).toBe("moto g54 5G");
+    expect(model(IPHONE)).toBe("iPhone");
+    for (const ua of [android("Linux; Android 10; K"), "Mozilla/5.0 (Android 14; Mobile; rv:131.0) Gecko/131.0 Firefox/131.0", CHROME]) expect(model(ua)).toBe("");
+  });
+
   it("records location, network and device details, and drops the IP when the site asks", async () => {
     const a = await account();
     const p = await project(a.token, a.orgId);
@@ -474,6 +486,20 @@ describe("ingest", () => {
     expect(await one({ pl: "ios" }, { mdl: "iPad Pro 11-inch" }, "android-app://com.google.android.apps.nexuslauncher")).toMatchObject({ os: "iOS", dv: "tablet", ch: "direct", rf: "" });
     expect(await one({}, { ff: "phone" }, "android-app://com.android.vending")).toMatchObject({ ch: "app_store", rf: "play.google.com" });
     expect(await one({}, { ff: "phone" }, "android-app://com.google.android.gm")).toMatchObject({ ch: "email", rf: "gmail.com" });
+
+    // An error that ended the app is a crash; one it survived is not.
+    const crashed = sidAt(Date.now());
+    const boom = (message: string, fatal: boolean) => ev("$exception", crashed, Date.now(), { url: screen("Home"), pr: { message, source: "home.dart:7", fatal } });
+    await body(await ingest(p.public_key, crypto.randomUUID(), [boom("Timeout", false), boom("Null check", true)], { a: app, d }));
+    const last = (await dayFile(a.token, p.id, dayOf(Date.now()))).sessions.find((s) => s.id === crashed)!;
+    expect(last).toMatchObject({ er: [["Timeout", "home.dart:7"], ["Null check", "home.dart:7", 1]], cr: 1 });
+
+    // Somebody writing their own client may send the JSON over several lines.
+    const id = sidAt(Date.now());
+    const head = { k: p.public_key, v: crypto.randomUUID(), t: Date.now(), a: app, e: [ev("$pageview", id, Date.now(), { url: screen("Home") })] };
+    const pretty = await body(await exports.default.fetch(new Request(ORIGIN + "/i", { method: "POST", body: JSON.stringify(head, null, 2) })));
+    expect(pretty.accepted).toBe(1);
+    await body(await exports.default.fetch(new Request(ORIGIN + "/i", { method: "POST", body: "{\n" })), 400);
   });
 
   it("reopens a saved session when a late event arrives", async () => {

@@ -1,6 +1,6 @@
 /** Small persistent state, kept in whatever storage the app already has. */
 import type { KeyValueStorage } from "./config";
-import { asyncStorage, legacyFileSystem, mmkv, oldFileSystem, sqliteKv } from "./optional";
+import { asyncStorage, fileSystem, mmkv, sqliteKv } from "./optional";
 
 export interface Storage {
   /** False when nothing on this device can keep data: every launch then looks like a new visitor. */
@@ -26,7 +26,7 @@ function fromMmkv(): KeyValueStorage | null {
 }
 
 function fromFiles(): KeyValueStorage | null {
-  const fs = legacyFileSystem() ?? oldFileSystem();
+  const fs = fileSystem();
   const dir: string | undefined = fs?.documentDirectory ?? undefined;
   if (!dir || typeof fs.readAsStringAsync !== "function") return null;
   const file = (k: string) => dir + k.replace(/[^a-z0-9]/gi, "_") + ".json";

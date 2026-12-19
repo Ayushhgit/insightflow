@@ -1,5 +1,5 @@
 import { collectDevice, collectHints, type DeviceInfo } from "./device";
-import { addressOf, hidePaths, pagePath, pageUrl, setUpPage, type AppInfo } from "./page";
+import { addressOf, firstPaint, hidePaths, pagePath, pageUrl, setUpPage, type AppInfo } from "./page";
 import { VERSION } from "./version";
 import { onCLS, onFCP, onINP, onLCP, onTTFB, type Metric } from "web-vitals";
 import {
@@ -31,6 +31,8 @@ const MOVE_FLUSH_MS = 5000;
 const MAX_ERRORS_PER_MESSAGE = 5;
 /** Set once per window of an app, so a page change inside it is not taken for another start. */
 const OPENED_KEY = "if_opened";
+/** A process that is older than its window by more than this opened it later, not at its start. */
+const MAX_START_MS = 60_000;
 /** Project settings arrive with every upload; a cached copy younger than this is used at page load. */
 const CONFIG_TTL_MS = 24 * 60 * 60_000;
 
@@ -197,7 +199,7 @@ export class Tracker {
     this.installListeners();
     if (this.app) this.appOpened(this.firstPageOfWindow());
     if (this.cfg.capturePageViews) this.startPage();
-    if (this.cfg.capturePerformance) this.capturePerformance();
+    if (this.cfg.capturePerformance && !this.app) this.capturePerformance();
     this.maybeStartReplay();
     const queued = this.pending;
     this.pending = [];
@@ -217,8 +219,15 @@ export class Tracker {
     return true;
   }
 
+  /** Opening the app is reported once it can be seen, with the time that took, and dated when it happened. */
   private appOpened(cold: boolean): void {
-    this.emit("$app_open", { cold });
+    if (!cold || !this.cfg.capturePerformance) return this.emit("$app_open", { cold });
+    const timestamp = Date.now() - 1; // before the first screen
+    firstPaint((painted) => {
+      const before = performance.timeOrigin - (this.opts.app?.startedAt ?? performance.timeOrigin);
+      const start_ms = painted && Math.round(painted + (before > 0 && before < MAX_START_MS ? before : 0));
+      this.emit("$app_open", { cold, start_ms }, { timestamp });
+    });
   }
 
   // ------------------------------------------------------------------ public API
@@ -415,7 +424,8 @@ export class Tracker {
     this.on(window, "scroll", () => {
       this.lastInput = this.lastScrollAt = Date.now();
     });
-    this.on(window, "mousemove", (e: MouseEvent) => this.onMove(e));
+    // Browsers also send mouse events for a finger.
+    this.on(window, "pointermove", (e: PointerEvent) => e.pointerType !== "touch" && this.onMove(e));
     this.on(window, "click", (e: MouseEvent) => this.onClick(e));
     this.on(document, "selectionchange", () => {
       this.lastSelection = Date.now();
@@ -540,7 +550,8 @@ export class Tracker {
     const t = Date.now();
     const href = location.href;
     setTimeout(() => {
-      const responded = this.lastMutation > t || this.lastUrlChange > t || location.href !== href || this.lastScrollAt > t + 50 || this.lastSelection > t + 100 || document.visibilityState === "hidden";
+      // Most pages respond within the same millisecond, hence >=.
+      const responded = this.lastMutation >= t || this.lastUrlChange >= t || location.href !== href || this.lastScrollAt > t + 50 || this.lastSelection > t + 100 || document.visibilityState === "hidden";
       if (!responded) this.emit("$deadclick", props);
     }, DEAD_CLICK_MS);
   }
@@ -614,6 +625,8 @@ export class Tracker {
       colno,
       stack: stack && hidePaths(stack).slice(0, 2000),
     });
+    // A page that goes away sends what it has. An app may end without a word, and an error is often why.
+    if (this.app) this.transport?.flushSoon();
   }
 
   private capturePerformance(): void {

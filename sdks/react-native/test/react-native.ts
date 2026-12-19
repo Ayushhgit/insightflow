@@ -47,12 +47,12 @@ export const Appearance = { getColorScheme: () => "light" };
 export const AccessibilityInfo = { isReduceMotionEnabled: async () => false };
 export const Linking = { getInitialURL: async () => device.initialUrl, addEventListener: (type: string, f: Listener) => on(`link:${type}`, f) };
 export const NativeModules = {};
-/** Where each native view is, by its id. Like the old architecture, native answers a moment later. */
+/** Where each native view is, by its id. Like the old architecture, native answers a moment later, and without values for a view it left out. */
 export const positions = new Map<number, [x: number, y: number, w: number, h: number]>();
 export const UIManager = {
-  measure(tag: number, f: (x: number, y: number, w: number, h: number, px: number, py: number) => void) {
+  measure(tag: number, f: (x?: number, y?: number, w?: number, h?: number, px?: number, py?: number) => void) {
     const p = positions.get(tag);
-    if (p) setTimeout(() => f(0, 0, p[2], p[3], p[0], p[1]), 5);
+    setTimeout(() => (p ? f(0, 0, p[2], p[3], p[0], p[1]) : f()), 5);
   },
 };
 export const View = "RCTView";

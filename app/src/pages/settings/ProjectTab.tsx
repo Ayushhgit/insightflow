@@ -7,6 +7,7 @@ import { errorMessage } from "@/api/client";
 import type { Project, ProjectSettings } from "@/api/types";
 import { hasRole, useWorkspace } from "@/hooks/useWorkspace";
 import { useScopedQuery } from "@/hooks/useScopedQuery";
+import { termsFor } from "@/lib/terms";
 import { InstallStep } from "../OnboardingPage";
 import { FormError } from "../auth/AuthLayout";
 import { TagInput } from "@/components/common/TagInput";
@@ -65,7 +66,21 @@ function Row({ label, hint, htmlFor, children }: { label: string; hint?: ReactNo
   );
 }
 
-function ToggleRow({ id, label, hint, checked, onChange, disabled }: { id: string; label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+function ToggleRow({
+  id,
+  label,
+  hint,
+  checked,
+  onChange,
+  disabled,
+}: {
+  id: string;
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+}) {
   return (
     <div className="flex items-start justify-between gap-6 py-4">
       <div>
@@ -126,6 +141,55 @@ function SettingsForm({ project, canEdit }: { project: Project; canEdit: boolean
     },
   });
   const dis = !canEdit;
+  const t = termsFor(project.kind);
+  const isApp = project.kind === "app";
+
+  // Things only a web page has. In an app they matter when it is built with web technology, so they get a card of their own.
+  const pageTracking = (
+    <>
+      <ToggleRow id="ps-scroll" label="Scroll depth" checked={s.capture_scroll} onChange={(v) => set("capture_scroll", v)} disabled={dis} />
+      <ToggleRow
+        id="ps-move"
+        label="Mouse movement"
+        hint="Needed for movement heatmaps."
+        checked={s.capture_mousemove}
+        onChange={(v) => set("capture_mousemove", v)}
+        disabled={dis}
+      />
+    </>
+  );
+  const pagePrivacy = (
+    <>
+      <Row label="Hide text in these elements" hint="CSS selectors. Their text is hidden in recordings.">
+        <TagInput
+          id="ps-mask-sel"
+          value={s.mask_selectors}
+          onChange={(v) => set("mask_selectors", v)}
+          placeholder=".account-balance, [data-private]"
+          disabled={dis}
+        />
+      </Row>
+      <Row label="Don't record these elements" hint="CSS selectors. They appear as a blank placeholder.">
+        <TagInput
+          id="ps-block-sel"
+          value={s.block_selectors}
+          onChange={(v) => set("block_selectors", v)}
+          placeholder="#payment-form, iframe.chat"
+          disabled={dis}
+        />
+      </Row>
+      {!isApp && (
+        <ToggleRow
+          id="ps-dnt"
+          label="Respect Do Not Track"
+          hint="Visitors whose browser asks not to be tracked are skipped."
+          checked={s.respect_dnt}
+          onChange={(v) => set("respect_dnt", v)}
+          disabled={dis}
+        />
+      )}
+    </>
+  );
 
   return (
     <form
@@ -136,21 +200,40 @@ function SettingsForm({ project, canEdit }: { project: Project; canEdit: boolean
       className="space-y-4"
     >
       {!canEdit && (
-        <div className="rounded-md bg-secondary px-4 py-3 text-[13.5px] text-muted-foreground">You can view these settings. Ask an admin or owner if something needs to change.</div>
+        <div className="rounded-md bg-secondary px-4 py-3 text-[13.5px] text-muted-foreground">
+          You can view these settings. Ask an admin or owner if something needs to change.
+        </div>
       )}
       <Card>
         <CardHeader>
           <CardTitle>General</CardTitle>
         </CardHeader>
         <CardContent className="divide-y pt-0">
-          <Row label="Site name" htmlFor="ps-name" hint="Shown in the site switcher and reports.">
+          <Row label={`${t.Site} name`} htmlFor="ps-name" hint="Shown in the switcher and in reports.">
             <Input id="ps-name" value={name} disabled={dis} onChange={(e) => (setSaved(false), setName(e.target.value))} />
           </Row>
-          <Row label="Domain" htmlFor="ps-domain" hint="Your website's address, without https://">
+          <Row
+            label={isApp ? "App ID" : "Domain"}
+            htmlFor="ps-domain"
+            hint={isApp ? "The bundle ID or package name, such as com.example.shop." : "Your website's address, without https://"}
+          >
             <Input id="ps-domain" value={domain} disabled={dis} onChange={(e) => (setSaved(false), setDomain(e.target.value))} />
           </Row>
-          <Row label="Accept data only from" hint="Addresses allowed to send data (their subdomains too). Leave empty to accept data from any address.">
-            <TagInput id="ps-allowed" value={s.allowed_domains} onChange={(v) => set("allowed_domains", v)} placeholder="app.example.com, *.example.com" disabled={dis} />
+          <Row
+            label="Accept data only from"
+            hint={
+              isApp
+                ? "App IDs allowed to send data. Leave empty to accept data from every app with your key, such as a test version with its own ID."
+                : "Addresses allowed to send data (their subdomains too). Leave empty to accept data from any address."
+            }
+          >
+            <TagInput
+              id="ps-allowed"
+              value={s.allowed_domains}
+              onChange={(v) => set("allowed_domains", v)}
+              placeholder={isApp ? "com.example.shop, com.example.shop.beta" : "app.example.com, *.example.com"}
+              disabled={dis}
+            />
           </Row>
         </CardContent>
       </Card>
@@ -159,18 +242,44 @@ function SettingsForm({ project, canEdit }: { project: Project; canEdit: boolean
         <CardHeader>
           <div>
             <CardTitle>What to track</CardTitle>
-            <CardDescription>What the tracking snippet records on its own, without extra code.</CardDescription>
+            <CardDescription>
+              {isApp
+                ? "What the SDK records on its own, without extra code. Changes reach an app the next time it talks to the server."
+                : "What the tracking snippet records on its own, without extra code."}
+            </CardDescription>
           </div>
         </CardHeader>
         <CardContent className="divide-y pt-0">
-          <Row label="Visitors to track" htmlFor="ps-sample" hint="Track a share of visitors on very busy sites. 100% tracks everyone.">
+          <Row
+            label={`${t.Visitors} to track`}
+            htmlFor="ps-sample"
+            hint={`Track a share of ${t.visitors} in very busy ${t.site}s. 100% tracks everyone.`}
+          >
             <PercentInput id="ps-sample" value={s.sample_rate} onChange={(v) => set("sample_rate", v)} disabled={dis} />
           </Row>
-          <ToggleRow id="ps-clicks" label="Clicks, including rage and dead clicks" checked={s.capture_clicks} onChange={(v) => set("capture_clicks", v)} disabled={dis} />
-          <ToggleRow id="ps-scroll" label="Scroll depth" checked={s.capture_scroll} onChange={(v) => set("capture_scroll", v)} disabled={dis} />
-          <ToggleRow id="ps-move" label="Mouse movement" hint="Needed for movement heatmaps." checked={s.capture_mousemove} onChange={(v) => set("capture_mousemove", v)} disabled={dis} />
-          <ToggleRow id="ps-errors" label="JavaScript errors and files that fail to load" checked={s.capture_errors} onChange={(v) => set("capture_errors", v)} disabled={dis} />
-          <ToggleRow id="ps-perf" label="Page speed" hint="Web vitals and load times, shown under Performance." checked={s.capture_performance} onChange={(v) => set("capture_performance", v)} disabled={dis} />
+          <ToggleRow
+            id="ps-clicks"
+            label={isApp ? "Taps, including rage taps" : "Clicks, including rage and dead clicks"}
+            checked={s.capture_clicks}
+            onChange={(v) => set("capture_clicks", v)}
+            disabled={dis}
+          />
+          {!isApp && pageTracking}
+          <ToggleRow
+            id="ps-errors"
+            label={isApp ? "Crashes and errors" : "JavaScript errors and files that fail to load"}
+            checked={s.capture_errors}
+            onChange={(v) => set("capture_errors", v)}
+            disabled={dis}
+          />
+          <ToggleRow
+            id="ps-perf"
+            label={isApp ? "Start time" : "Page speed"}
+            hint={isApp ? "How long the app takes to open, shown under Performance." : "Web vitals and load times, shown under Performance."}
+            checked={s.capture_performance}
+            onChange={(v) => set("capture_performance", v)}
+            disabled={dis}
+          />
         </CardContent>
       </Card>
 
@@ -178,13 +287,20 @@ function SettingsForm({ project, canEdit }: { project: Project; canEdit: boolean
         <CardHeader>
           <div>
             <CardTitle>Session replay</CardTitle>
-            <CardDescription>Recordings let you watch visits and show heatmaps on top of the real page.</CardDescription>
+            <CardDescription>
+              Recordings let you watch {t.visits} and show heatmaps on top of the real {t.page}.
+            </CardDescription>
           </div>
         </CardHeader>
         <CardContent className="divide-y pt-0">
           <ToggleRow id="ps-replay" label="Record sessions" checked={s.replay_enabled} onChange={(v) => set("replay_enabled", v)} disabled={dis} />
-          <Row label="Sessions to record" htmlFor="ps-replay-rate" hint="Share of tracked visits that are recorded.">
-            <PercentInput id="ps-replay-rate" value={s.replay_sample_rate} onChange={(v) => set("replay_sample_rate", v)} disabled={dis || !s.replay_enabled} />
+          <Row label="Sessions to record" htmlFor="ps-replay-rate" hint={`Share of tracked ${t.visits} that are recorded.`}>
+            <PercentInput
+              id="ps-replay-rate"
+              value={s.replay_sample_rate}
+              onChange={(v) => set("replay_sample_rate", v)}
+              disabled={dis || !s.replay_enabled}
+            />
           </Row>
         </CardContent>
       </Card>
@@ -195,30 +311,70 @@ function SettingsForm({ project, canEdit }: { project: Project; canEdit: boolean
             <CardTitle className="flex items-center gap-1.5">
               <ShieldCheck className="size-4 text-primary" /> Privacy
             </CardTitle>
-            <CardDescription>Hidden content is removed in the visitor's browser, before anything is sent to us.</CardDescription>
+            <CardDescription>
+              {isApp
+                ? "Hidden content is removed on the device, before anything is sent. Single views are hidden in the app's code; the steps for that are in the SDK's guide."
+                : "Hidden content is removed in the visitor's browser, before anything is sent to us."}
+            </CardDescription>
           </div>
         </CardHeader>
         <CardContent className="divide-y pt-0">
-          <ToggleRow id="ps-mask-inputs" label="Hide what people type" hint="Form inputs show as asterisks in recordings." checked={s.mask_all_inputs} onChange={(v) => set("mask_all_inputs", v)} disabled={dis} />
-          <ToggleRow id="ps-mask-text" label="Hide all page text" hint="Strictest setting: every piece of text is hidden in recordings." checked={s.mask_all_text} onChange={(v) => set("mask_all_text", v)} disabled={dis} />
-          <Row label="Hide text in these elements" hint="CSS selectors. Their text is hidden in recordings.">
-            <TagInput id="ps-mask-sel" value={s.mask_selectors} onChange={(v) => set("mask_selectors", v)} placeholder=".account-balance, [data-private]" disabled={dis} />
-          </Row>
-          <Row label="Don't record these elements" hint="CSS selectors. They appear as a blank placeholder.">
-            <TagInput id="ps-block-sel" value={s.block_selectors} onChange={(v) => set("block_selectors", v)} placeholder="#payment-form, iframe.chat" disabled={dis} />
-          </Row>
-          <ToggleRow id="ps-dnt" label="Respect Do Not Track" hint="Visitors whose browser asks not to be tracked are skipped." checked={s.respect_dnt} onChange={(v) => set("respect_dnt", v)} disabled={dis} />
+          <ToggleRow
+            id="ps-mask-inputs"
+            label="Hide what people type"
+            hint={isApp ? "Text fields are covered in recordings. Passwords always are." : "Form inputs show as asterisks in recordings."}
+            checked={s.mask_all_inputs}
+            onChange={(v) => set("mask_all_inputs", v)}
+            disabled={dis}
+          />
+          <ToggleRow
+            id="ps-mask-text"
+            label={`Hide all ${t.page} text`}
+            hint="Strictest setting: every piece of text is hidden in recordings."
+            checked={s.mask_all_text}
+            onChange={(v) => set("mask_all_text", v)}
+            disabled={dis}
+          />
+          {!isApp && pagePrivacy}
           <ToggleRow
             id="ps-store-ip"
             label="Store IP addresses"
-            hint="Shown on each visit. Turn off to keep only the city and network. If you keep them, mention it in your privacy policy."
+            hint={`Shown on each ${t.visit}. Turn off to keep only the city and network. If you keep them, mention it in your privacy policy.`}
             checked={s.store_ip !== false}
             onChange={(v) => set("store_ip", v)}
             disabled={dis}
           />
-          <ToggleRow id="ps-consent" label="Wait for consent" hint="Tracking starts only after your cookie banner calls InsightFlow's consent function." checked={s.require_consent} onChange={(v) => set("require_consent", v)} disabled={dis} />
+          <ToggleRow
+            id="ps-consent"
+            label="Wait for consent"
+            hint={
+              isApp
+                ? "Nothing is stored or sent until the app calls setConsent(true)."
+                : "Tracking starts only after your cookie banner calls InsightFlow's consent function."
+            }
+            checked={s.require_consent}
+            onChange={(v) => set("require_consent", v)}
+            disabled={dis}
+          />
         </CardContent>
       </Card>
+
+      {isApp && (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Apps built with web technology</CardTitle>
+              <CardDescription>
+                For Electron, Tauri, Capacitor, Cordova and web views. Native, React Native and Flutter apps ignore these.
+              </CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent className="divide-y pt-0">
+            {pageTracking}
+            {pagePrivacy}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -281,6 +437,8 @@ function SettingsForm({ project, canEdit }: { project: Project; canEdit: boolean
 
 function TrackingKey({ project, canEdit }: { project: Project; canEdit: boolean }) {
   const qc = useQueryClient();
+  const t = termsFor(project.kind);
+  const isApp = project.kind === "app";
   const rotate = useMutation({
     mutationFn: () => projectApi.rotateKey(project.id),
     onSuccess: (p) => {
@@ -293,9 +451,9 @@ function TrackingKey({ project, canEdit }: { project: Project; canEdit: boolean 
       <CardHeader className="items-center">
         <div>
           <CardTitle className="flex items-center gap-1.5">
-            <KeyRound className="size-4" /> Site key
+            <KeyRound className="size-4" /> {t.Site} key
           </CardTitle>
-          <CardDescription>Public key in your tracking snippet. Replacing it stops the old key at once.</CardDescription>
+          <CardDescription>Public key in your {isApp ? "app" : "tracking snippet"}. Replacing it stops the old key at once.</CardDescription>
         </div>
         {canEdit && (
           <AlertDialog>
@@ -306,9 +464,11 @@ function TrackingKey({ project, canEdit }: { project: Project; canEdit: boolean 
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Replace the site key?</AlertDialogTitle>
+                <AlertDialogTitle>Replace the {t.site} key?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  The current key stops working right away. Pages using it stop sending data until you update the snippet on your site.
+                  {isApp
+                    ? "The current key stops working right away. It is built into every copy of your app that people have installed: those stop sending data until people update to a version with the new key."
+                    : "The current key stops working right away. Pages using it stop sending data until you update the snippet on your site."}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -322,7 +482,11 @@ function TrackingKey({ project, canEdit }: { project: Project; canEdit: boolean 
       <CardContent>
         <code className="block break-all rounded-md bg-muted px-3 py-2 font-mono text-[13px]">{project.public_key}</code>
         <FormError message={rotate.isError ? errorMessage(rotate.error) : null} />
-        {rotate.isSuccess && <p className="mt-2 text-[13px] text-success">Key replaced. Update the snippet on your site.</p>}
+        {rotate.isSuccess && (
+          <p className="mt-2 text-[13px] text-success">
+            Key replaced. {isApp ? "Put the new key into your app and release an update." : "Update the snippet on your site."}
+          </p>
+        )}
       </CardContent>
     </Card>
   );
@@ -355,6 +519,7 @@ function DangerZone({ project, canEdit }: { project: Project; canEdit: boolean }
     },
   });
   const canSubmit = scope === "all" ? confirmText === "DELETE" : !!ident.trim();
+  const t = termsFor(project.kind);
 
   if (!canEdit) return null;
   return (
@@ -369,7 +534,9 @@ function DangerZone({ project, canEdit }: { project: Project; canEdit: boolean }
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="text-[14px] font-medium">Delete analytics data</div>
-            <p className="text-[13px] text-muted-foreground">Erase one person's data, for example after a privacy request, or everything for this site.</p>
+            <p className="text-[13px] text-muted-foreground">
+              Erase one person's data, for example after a privacy request, or everything for this {t.site}.
+            </p>
           </div>
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
@@ -400,9 +567,9 @@ function DangerZone({ project, canEdit }: { project: Project; canEdit: boolean }
                       setConfirmText("");
                     }}
                     options={[
-                      { value: "visitor", label: "One visitor (visitor ID)" },
-                      { value: "user", label: "One user (user ID)" },
-                      { value: "all", label: "All data for this site" },
+                      { value: "visitor", label: project.kind === "app" ? "One installation (visitor ID)" : "One visitor (visitor ID)" },
+                      { value: "user", label: "One signed-in user (your user ID)" },
+                      { value: "all", label: `All data for this ${t.site}` },
                     ]}
                   />
                 </div>
@@ -435,21 +602,28 @@ function DangerZone({ project, canEdit }: { project: Project; canEdit: boolean }
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
           <div>
-            <div className="text-[14px] font-medium">Delete this site</div>
-            <p className="text-[13px] text-muted-foreground">Removes the site, its settings, saved reports and all its analytics data.</p>
+            <div className="text-[14px] font-medium">Delete this {t.site}</div>
+            <p className="text-[13px] text-muted-foreground">
+              Removes the {t.site} from InsightFlow, with its settings, saved reports and all its analytics data.
+            </p>
           </div>
           <AlertDialog onOpenChange={() => setDelProjectText("")}>
             <AlertDialogTrigger asChild>
               <Button variant="destructive">
-                <Trash2 /> Delete site
+                <Trash2 /> Delete {t.site}
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>Delete “{project.name}”?</AlertDialogTitle>
-                <AlertDialogDescription>Type the site name to confirm. All of its data is deleted for good.</AlertDialogDescription>
+                <AlertDialogDescription>Type the {t.site}'s name to confirm. All of its data is deleted for good.</AlertDialogDescription>
               </AlertDialogHeader>
-              <Input aria-label="Site name confirmation" value={delProjectText} onChange={(e) => setDelProjectText(e.target.value)} placeholder={project.name} />
+              <Input
+                aria-label={`${t.Site} name confirmation`}
+                value={delProjectText}
+                onChange={(e) => setDelProjectText(e.target.value)}
+                placeholder={project.name}
+              />
               <FormError message={delProject.isError ? errorMessage(delProject.error) : null} />
               <AlertDialogFooter>
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -460,7 +634,7 @@ function DangerZone({ project, canEdit }: { project: Project; canEdit: boolean }
                     delProject.mutate();
                   }}
                 >
-                  Delete site
+                  Delete {t.site}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
@@ -481,11 +655,11 @@ export function ProjectTab() {
     return (
       <Card>
         <EmptyState
-          title="No site yet"
-          description="Add a site to this organization to start tracking it."
+          title="No site or app yet"
+          description="Add one to this organization to start tracking it."
           action={
             <Button asChild size="sm">
-              <Link to={`/onboarding?org=${orgId ?? ""}&step=project`}>Add a site</Link>
+              <Link to={`/onboarding?org=${orgId ?? ""}&step=project`}>Add a site or app</Link>
             </Button>
           }
         />

@@ -11,7 +11,8 @@ Server side: `app/worker/ingest.ts`, `app/worker/do/sessionize.ts`. Data model: 
 
 `POST {apiHost}/i` with `Content-Type: text/plain`. No authentication header: the project's public key is in the body.
 
-Line 1 is JSON, ended by `\n`. Replay frames may follow (see [Pictures and replay](#pictures-and-replay)).
+Line 1 is JSON, ended by `\n`. Replay frames may follow (see [Pictures and replay](#pictures-and-replay)); without them, the
+JSON may also span several lines.
 
 ```json
 {
@@ -96,6 +97,8 @@ keep only `utm_*` query parameters, and replace path segments of 20 or more char
 - Session id: `{start ms in base 36}-{12 random hex chars}`. The server reads the start time from it.
 - A new session starts after 30 minutes without activity (including time in the background), after 24 hours, or after
   `reset()`. Every new session begins with `$app_open`, then a `$pageview` of the current screen.
+- An SDK needs a moment to get ready, and the app is in use meanwhile. Keep what happens with its own time. The session, and
+  its `$app_open`, begin no later than the first screen.
 - Only time with the app in the foreground counts. Nothing is counted while it is in the background.
 
 ## Events
@@ -135,8 +138,11 @@ The target is the nearest view around the touch point that reacts to taps; if th
 
 Upload at launch, then every 15 seconds while there is something to send, at 100 queued events, and when the app goes to the
 background. Keep unsent events on the device (at most 500, at most 3 days old: the server re-dates anything older) and
-send them on the next launch. A crash report must survive the crash: write it to disk before handing over to the
-previous crash handler. Never block the main thread on the network or the disk, and never throw into the app.
+send them on the next launch. Never block the main thread on the network or the disk, and never throw into the app.
+
+A crash report must survive the crash: write it to disk before handing over to the previous crash handler. That includes
+crashes before the SDK was ready, for example in the very first screen. The next launch then reports that start as well, with
+the times of back then: `$app_open` with `cold`, and `$exception` with `fatal`.
 
 ## Sampling
 
@@ -146,8 +152,9 @@ step per character; ids are ASCII). An install is tracked when `unit(visitor id)
 
 ## Consent and opting out
 
-With `requireConsent` (option or project setting) nothing is stored on the device or sent until `setConsent(true)`.
-`setConsent(false)` stops tracking and deletes the queue; the choice is remembered.
+With `requireConsent` (option or project setting) nothing is stored on the device or sent until `setConsent(true)`, crashes
+included. `setConsent(false)` stops tracking and deletes the queue; the choice is remembered. Calls made while waiting are
+kept in memory and sent after consent. When that took longer than a minute, they count from the moment consent was given.
 
 ## Pictures and replay
 

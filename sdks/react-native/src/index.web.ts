@@ -12,9 +12,10 @@ function start(o: InsightFlowOptions): void {
   tracker.init({
     projectId: o.projectId,
     apiHost: o.apiHost,
-    captureClicks: o.captureTaps,
+    captureClicks: o.captureClicks,
     captureErrors: o.captureErrors,
-    captureSessions: o.captureReplay,
+    captureSessions: o.captureSessions,
+    capturePerformance: o.capturePerformance,
     maskAllInputs: o.maskAllInputs,
     maskAllText: o.maskAllText,
     sampleRate: o.sampleRate,

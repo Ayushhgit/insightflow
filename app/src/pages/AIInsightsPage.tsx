@@ -22,6 +22,7 @@ import {
 import { aiApi } from "@/api/endpoints";
 import { errorMessage } from "@/api/client";
 import type { AskResponse, Insight } from "@/api/types";
+import { useTerms } from "@/hooks/useTerms";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { PageHeader, SectionTitle } from "@/components/common/PageHeader";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/common/StateViews";
@@ -35,6 +36,12 @@ import { fmtChange, fmtCompact, fmtNum, fmtRelative, titleCase } from "@/lib/for
 import { cn, isNum } from "@/lib/utils";
 import { rangeLabel } from "@/lib/dates";
 
+const APP_EXAMPLES = [
+  "Why did usage change compared with the previous period?",
+  "Where are people getting frustrated?",
+  "Which version crashes the most, and on which phones?",
+  "On which screens do people leave the app?",
+];
 const EXAMPLES = [
   "Why did traffic change compared with the previous period?",
   "Where are visitors getting frustrated?",
@@ -82,13 +89,28 @@ function AnswerChart({ chart }: { chart: AskResponse["charts"][number] }) {
               <YAxis tickLine={false} axisLine={false} width={40} tickFormatter={(v: number) => fmtCompact(v)} />
               <Tooltip {...tooltipStyle} formatter={(v, n) => [fmtNum(Number(v), 2), n]} />
               {ys.map((y, i) => (
-                <Line key={y} type="linear" dataKey={y} name={titleCase(y)} stroke={CHART_COLORS[i % CHART_COLORS.length]} strokeWidth={2} dot={data.length <= 14 ? { r: 2.5, strokeWidth: 0, fill: CHART_COLORS[i % CHART_COLORS.length] } : false} isAnimationActive={false} />
+                <Line
+                  key={y}
+                  type="linear"
+                  dataKey={y}
+                  name={titleCase(y)}
+                  stroke={CHART_COLORS[i % CHART_COLORS.length]}
+                  strokeWidth={2}
+                  dot={data.length <= 14 ? { r: 2.5, strokeWidth: 0, fill: CHART_COLORS[i % CHART_COLORS.length] } : false}
+                  isAnimationActive={false}
+                />
               ))}
             </LineChart>
           </ResponsiveContainer>
         </div>
       ) : (
-        <SimpleBarChart data={data} xKey={chart.x} yKeys={ys.map((y) => ({ key: y, label: titleCase(y) }))} height={200} yFormat={(v) => fmtNum(v, 2)} />
+        <SimpleBarChart
+          data={data}
+          xKey={chart.x}
+          yKeys={ys.map((y) => ({ key: y, label: titleCase(y) }))}
+          height={200}
+          yFormat={(v) => fmtNum(v, 2)}
+        />
       )}
     </div>
   );
@@ -216,7 +238,11 @@ function Answer({ q, a }: { q: string; a: AskResponse }) {
 
 const SEVERITY: Record<Insight["severity"], { icon: ReactNode; label: string; tone: string }> = {
   critical: { icon: <AlertOctagon className="size-[18px] text-destructive" />, label: "Needs attention", tone: "text-destructive" },
-  warning: { icon: <AlertTriangle className="size-[18px] text-warning" />, label: "Worth a look", tone: "text-[color-mix(in_oklch,var(--warning)_70%,var(--foreground))]" },
+  warning: {
+    icon: <AlertTriangle className="size-[18px] text-warning" />,
+    label: "Worth a look",
+    tone: "text-[color-mix(in_oklch,var(--warning)_70%,var(--foreground))]",
+  },
   info: { icon: <Info className="size-[18px] text-chart-5" />, label: "For your information", tone: "text-muted-foreground" },
 };
 
@@ -224,7 +250,10 @@ const isPctMetric = (m: string | null | undefined) => !!m && /(_pct|_rate)$/.tes
 
 /** "rage_session_pct" → "Rage sessions"; the unit moves to the value. */
 function metricLabel(m: string) {
-  const base = m.replace(/_(pct|rate)$/, "").replace(/_s$/, "").replace(/_/g, " ");
+  const base = m
+    .replace(/_(pct|rate)$/, "")
+    .replace(/_s$/, "")
+    .replace(/_/g, " ");
   return base.charAt(0).toUpperCase() + base.slice(1);
 }
 
@@ -258,7 +287,12 @@ function InsightRow({ i }: { i: Insight }) {
         )}
       </div>
       {i.link && (
-        <Button asChild variant="outline" size="sm" className="col-start-2 mt-3 justify-self-start sm:col-start-3 sm:row-start-1 sm:mt-0 sm:self-start">
+        <Button
+          asChild
+          variant="outline"
+          size="sm"
+          className="col-start-2 mt-3 justify-self-start sm:col-start-3 sm:row-start-1 sm:mt-0 sm:self-start"
+        >
           {internal ? (
             <Link to={href(i.link)}>Investigate</Link>
           ) : (
@@ -273,6 +307,8 @@ function InsightRow({ i }: { i: Insight }) {
 }
 
 export default function AIInsightsPage() {
+  const t = useTerms();
+  const isApp = t.kind === "app";
   const { projectId, from, to, preset } = useWorkspace();
   const [question, setQuestion] = useState("");
   const [history, setHistory] = useState<{ id: number; q: string; a: AskResponse }[]>([]);
@@ -296,15 +332,15 @@ export default function AIInsightsPage() {
   });
 
   const submit = (q: string) => {
-    const t = q.trim();
-    if (t && !ask.isPending) ask.mutate(t);
+    const text = q.trim();
+    if (text && !ask.isPending) ask.mutate(text);
   };
 
   const periodLabel = rangeLabel(preset, from, to);
 
   return (
     <div>
-      <PageHeader title="Ask AI" description="Ask about your site in plain words. Every answer shows the numbers it used." scope="date" />
+      <PageHeader title="Ask AI" description={`Ask about your ${t.site} in plain words. Every answer shows the numbers it used.`} scope="date" />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
         <Card className="self-start focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/15">
@@ -329,8 +365,8 @@ export default function AIInsightsPage() {
             />
             <div className="flex flex-wrap items-center gap-3 border-t px-5 py-3">
               <span className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
-                Uses data from{" "}
-                {periodLabel === "Today" ? "today" : periodLabel.startsWith("Last") ? `the ${periodLabel.toLowerCase()}` : periodLabel}. Filters don't apply here. Enter to send, Shift+Enter for a new line.
+                Uses data from {periodLabel === "Today" ? "today" : periodLabel.startsWith("Last") ? `the ${periodLabel.toLowerCase()}` : periodLabel}
+                . Filters don't apply here. Enter to send, Shift+Enter for a new line.
               </span>
               <Button type="submit" loading={ask.isPending} disabled={!question.trim()}>
                 <Send /> Ask
@@ -342,7 +378,7 @@ export default function AIInsightsPage() {
         <div>
           <div className="mb-1.5 text-[13.5px] font-semibold">Try asking</div>
           <ul className="-mx-2">
-            {EXAMPLES.map((ex) => (
+            {(isApp ? APP_EXAMPLES : EXAMPLES).map((ex) => (
               <li key={ex}>
                 <button
                   type="button"
@@ -388,7 +424,7 @@ export default function AIInsightsPage() {
         description={
           insightsQ.data?.generated_at
             ? `Changes we spotted automatically. Checked ${fmtRelative(insightsQ.data.generated_at)}.`
-            : "Changes we spotted automatically in traffic, conversion, errors and speed."
+            : `Changes we spotted automatically in ${isApp ? "use, conversion, crashes" : "traffic, conversion, errors"} and speed.`
         }
         right={
           <Button variant="ghost" size="sm" onClick={() => insightsQ.refetch()} disabled={insightsQ.isFetching}>
@@ -411,7 +447,7 @@ export default function AIInsightsPage() {
           <EmptyState
             icon={<Sparkles />}
             title="Nothing unusual in this period"
-            description="You'll see a note here when traffic, conversion, errors or page speed shift noticeably."
+            description={`You'll see a note here when ${isApp ? "use, conversion, crashes or start times" : "traffic, conversion, errors or page speed"} shift noticeably.`}
           />
         </Card>
       ) : (

@@ -2,8 +2,8 @@
 import { sessionIdAt, uuid } from "./ids";
 
 const MAX_SESSION_MS = 24 * 60 * 60_000;
-/** Calls made while the SDK was starting carry times just before the visit began; they belong to it all the same. */
-const EARLY_MS = 60_000;
+/** What happened this shortly before a visit began belongs to it all the same. */
+export const EARLY_MS = 60_000;
 
 export interface SavedIdentity {
   visitor: string;

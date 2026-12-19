@@ -5,8 +5,9 @@ import { ArrowLeft, ArrowLeftToLine, ArrowRightToLine, LayoutDashboard, MoreHori
 import { projectApi } from "@/api/endpoints";
 import { errorMessage, isNotFound } from "@/api/client";
 import type { BreakdownDimension, MetricKey, RetentionInterval, Widget, WidgetType } from "@/api/types";
+import { useTerms } from "@/hooks/useTerms";
 import { hasRole, useProject, useWorkspace } from "@/hooks/useWorkspace";
-import { DIMENSION_OPTIONS, METRIC_OPTIONS, WidgetView, widgetSpan } from "@/features/dashboards/WidgetView";
+import { dimensionOptions, metricOptions, WidgetView, widgetSpan } from "@/features/dashboards/WidgetView";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/common/StateViews";
 import { PageHeader } from "@/components/common/PageHeader";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -19,24 +20,29 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { FormError } from "./auth/AuthLayout";
 import { NameDialog } from "./DashboardsPage";
 import { titleCase } from "@/lib/format";
+import type { Terms } from "@/lib/terms";
 import { cn, uid } from "@/lib/utils";
 
 const TYPE_OPTIONS: { value: WidgetType; label: string; hint: string }[] = [
   { value: "metric", label: "Number", hint: "One figure and how it changed" },
-  { value: "timeseries", label: "Trend", hint: "Visitors, sessions or pageviews over time" },
-  { value: "breakdown", label: "Top list", hint: "Top sources, pages, devices…" },
+  { value: "timeseries", label: "Trend", hint: "How a figure develops over time" },
+  { value: "breakdown", label: "Top list", hint: "Top sources, places, devices…" },
   { value: "funnel", label: "Funnel", hint: "How many finish a saved funnel" },
   { value: "retention", label: "Retention", hint: "How many come back" },
   { value: "events", label: "Events", hint: "Top events, or one over time" },
 ];
 
-function defaultTitle(type: WidgetType, config: Record<string, unknown>, funnelName?: string): string {
+function defaultTitle(type: WidgetType, config: Record<string, unknown>, t: Terms, funnelName?: string): string {
   switch (type) {
     case "metric":
     case "timeseries":
-      return METRIC_OPTIONS.find((m) => m.value === config.metric)?.label ?? titleCase(String(config.metric ?? ""));
+      return metricOptions(t).find((m) => m.value === config.metric)?.label ?? titleCase(String(config.metric ?? ""));
     case "breakdown":
-      return `Top ${DIMENSION_OPTIONS.find((d) => d.value === config.dimension)?.label.toLowerCase() ?? "values"}`;
+      return `Top ${
+        dimensionOptions(t)
+          .find((d) => d.value === config.dimension)
+          ?.label.toLowerCase() ?? "values"
+      }`;
     case "funnel":
       return funnelName ?? "Funnel";
     case "retention":
@@ -63,6 +69,7 @@ function WidgetDialog({
 }) {
   const project = useProject();
   const { href } = useWorkspace();
+  const words = useTerms();
   const funnelsQ = useQuery({ queryKey: ["funnels", project.id], queryFn: () => projectApi.funnels(project.id), enabled: open });
   const [type, setType] = useState<WidgetType>("metric");
   const [title, setTitle] = useState("");
@@ -114,7 +121,7 @@ function WidgetDialog({
           onSubmit={(e) => {
             e.preventDefault();
             if (!valid) return;
-            onSave({ id: initial?.id ?? uid(), type, title: title.trim() || defaultTitle(type, config, funnelName), config });
+            onSave({ id: initial?.id ?? uid(), type, title: title.trim() || defaultTitle(type, config, words, funnelName), config });
           }}
         >
           <FormError message={error ? errorMessage(error) : null} />
@@ -143,14 +150,19 @@ function WidgetDialog({
                 ariaLabel="Metric"
                 value={type === "timeseries" ? tsMetric : metric}
                 onValueChange={setMetric}
-                options={type === "timeseries" ? METRIC_OPTIONS.filter((m) => ["visitors", "sessions", "pageviews"].includes(m.value)) : METRIC_OPTIONS}
+                options={metricOptions(words).filter((m) => type !== "timeseries" || ["visitors", "sessions", "pageviews"].includes(m.value))}
               />
             </div>
           )}
           {type === "breakdown" && (
             <div className="space-y-1.5">
               <Label>List the top</Label>
-              <SimpleSelect<BreakdownDimension> ariaLabel="List the top" value={dimension} onValueChange={setDimension} options={DIMENSION_OPTIONS} />
+              <SimpleSelect<BreakdownDimension>
+                ariaLabel="List the top"
+                value={dimension}
+                onValueChange={setDimension}
+                options={dimensionOptions(words)}
+              />
             </div>
           )}
           {type === "funnel" && (
@@ -179,15 +191,15 @@ function WidgetDialog({
           )}
           {type === "retention" && (
             <div className="space-y-1.5">
-              <Label>Group visitors by</Label>
+              <Label>Group {words.visitors} by</Label>
               <SimpleSelect<RetentionInterval>
                 ariaLabel="Interval"
                 value={interval}
                 onValueChange={setInterval}
                 options={[
-                  { value: "day", label: "Day of first visit" },
-                  { value: "week", label: "Week of first visit" },
-                  { value: "month", label: "Month of first visit" },
+                  { value: "day", label: `Day of first ${words.visit}` },
+                  { value: "week", label: `Week of first ${words.visit}` },
+                  { value: "month", label: `Month of first ${words.visit}` },
                 ]}
               />
             </div>
@@ -200,7 +212,12 @@ function WidgetDialog({
           )}
           <div className="space-y-1.5">
             <Label htmlFor="w-title">Title</Label>
-            <Input id="w-title" placeholder={defaultTitle(type, config, funnelName)} value={title} onChange={(e) => setTitle(e.target.value)} />
+            <Input
+              id="w-title"
+              placeholder={defaultTitle(type, config, words, funnelName)}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
@@ -313,7 +330,12 @@ export default function DashboardViewPage() {
                 {canEdit && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon-sm" className="-my-1 shrink-0 text-muted-foreground" aria-label={`Options for ${w.title || "widget"}`}>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="-my-1 shrink-0 text-muted-foreground"
+                        aria-label={`Options for ${w.title || "widget"}`}
+                      >
                         <MoreHorizontal />
                       </Button>
                     </DropdownMenuTrigger>
@@ -328,7 +350,11 @@ export default function DashboardViewPage() {
                         <ArrowRightToLine /> Move later
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem className="text-destructive" disabled={save.isPending} onSelect={() => commit(widgets.filter((x) => x !== w))}>
+                      <DropdownMenuItem
+                        className="text-destructive"
+                        disabled={save.isPending}
+                        onSelect={() => commit(widgets.filter((x) => x !== w))}
+                      >
                         <Trash2 /> Remove
                       </DropdownMenuItem>
                     </DropdownMenuContent>

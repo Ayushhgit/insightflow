@@ -11,6 +11,11 @@ node e2e/apps/setup.mjs --device-host http://10.0.2.2:5190 # account + app proje
 cd e2e && IF_PLATFORM=android IF_FRAMEWORK=flutter npx playwright test -c playwright.apps.config.ts
 ```
 
+On an iPhone simulator, `bash e2e/apps/ci-ios.sh <path to the .app> <name>` installs any app and plays the scenario with
+the UI test in `ios/` (it needs a Mac with Xcode; it fetches XcodeGen when it is missing). The test finds things by their
+accessibility identifier (`testID` in React Native) or, in web pages and Flutter, by their text. On Android,
+`drive-android.mjs` does the same with adb.
+
 `node e2e/apps/play-node.mjs` plays the scenario without a device (run the spec with `IF_PLATFORM=windows IF_FRAMEWORK=node
 IF_PICTURES=none IF_DISPLAY=0`, or the platform you are on).
 
@@ -19,7 +24,7 @@ IF_PICTURES=none IF_DISPLAY=0`, or the platform you are on).
 | `IF_PLATFORM` | `android`, `ios`, `windows`, … | `android` |
 | `IF_FRAMEWORK` | the SDK's `fw` value | `android` |
 | `IF_PICTURES` | `image`, `elements` or `none` | `image` |
-| `IF_SCREENS` | names of the three screens, in order home, product, cart | `Home,Product,Cart` |
+| `IF_SCREENS` | names of the three screens, in order home, product, cart; for web pages their paths without the first slash | `Home,Product,Cart` |
 | `IF_APP_ID` | bundle id | `dev.insightflow.cornershop` |
 
 From the Android emulator the host machine is `10.0.2.2`; from the iOS simulator it is `localhost`. Pictures and dashboard

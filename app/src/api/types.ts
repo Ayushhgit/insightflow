@@ -1,7 +1,8 @@
-import type { VisitorDevice, VisitorGeo } from "../../shared/model";
+import type { AppInfo, ProjectKind, VisitorDevice, VisitorGeo } from "../../shared/model";
 // Types mirror docs/api-reference.md (InsightFlow API v1). Fields that the
 // contract does not guarantee are marked optional so the UI degrades gracefully.
 
+export type { ProjectKind };
 export type Role = "owner" | "admin" | "member" | "viewer";
 export type Timestamp = string | number;
 
@@ -86,6 +87,8 @@ export interface Project {
   id: string;
   organization_id: string;
   name: string;
+  kind: ProjectKind;
+  /** The website's domain, or an app's bundle id (may be empty). */
   domain: string;
   public_key: string;
   created_at: string;
@@ -127,8 +130,8 @@ export interface SavedFunnel {
 }
 
 export type WidgetType = "metric" | "timeseries" | "breakdown" | "funnel" | "retention" | "events";
-export type MetricKey = "visitors" | "sessions" | "pageviews" | "bounce_rate" | "avg_engagement_s" | "conversion_rate";
-export type BreakdownDimension = "channel" | "device_type" | "browser" | "os" | "country" | "path";
+export type MetricKey = "visitors" | "sessions" | "pageviews" | "bounce_rate" | "avg_engagement_s" | "conversion_rate" | "crash_free_pct";
+export type BreakdownDimension = "channel" | "device_type" | "browser" | "os" | "country" | "path" | DetailKey;
 
 export interface Widget {
   id: string;
@@ -157,6 +160,11 @@ export const FILTER_KEYS = [
   "utm_source",
   "utm_medium",
   "utm_campaign",
+  "city",
+  "network",
+  "model",
+  "os_version",
+  "language",
 ] as const;
 export type FilterKey = (typeof FILTER_KEYS)[number];
 export type FilterOp = "eq" | "neq" | "contains";
@@ -185,14 +193,22 @@ export interface OverviewResponse {
     bounce_rate: MetricValue;
     returning_pct: MetricValue;
     conversion_rate: MetricValue;
+    /** Share of sessions without a crash. Apps only. */
+    crash_free_pct: MetricValue;
   };
   timeseries: { date: string; visitors: number; sessions: number; pageviews: number }[];
   /** Same buckets for the previous period of equal length (aligned by position), empty when not computed. */
   previous_timeseries?: { date: string; visitors: number; sessions: number; pageviews: number }[];
   sources: { channel: string; visitors: number; sessions: number }[];
   devices: { device_type: string; visitors: number }[];
+  /** App versions, and the systems they run on. Empty for websites. */
+  versions: { version: string; visitors: number }[];
+  platforms: { os: string; visitors: number }[];
   top_pages: { path: string; pageviews: number; visitors: number }[];
 }
+
+/** Breakdowns that list values with their number of visitors; each is also a filter. */
+export type DetailKey = "city" | "network" | "model" | "os_version" | "language";
 
 export interface TrafficResponse {
   channels: { channel: string; visitors: number; sessions: number; bounce_rate: number | null; conversion_rate: number | null }[];
@@ -202,6 +218,7 @@ export interface TrafficResponse {
   devices: { device_type: string; visitors: number }[];
   browsers: { browser: string; visitors: number }[];
   os: { os: string; visitors: number }[];
+  details: Record<DetailKey, { value: string; visitors: number }[]>;
   landing_pages: { path: string; sessions: number; bounce_rate: number | null }[];
   exit_pages: { path: string; exits: number; exit_rate: number | null }[];
 }
@@ -298,6 +315,11 @@ export interface Session {
   city: string | null;
   geo: VisitorGeo | null;
   device: VisitorDevice | null;
+  /** The app a visit happened in; null on a website. */
+  app: AppInfo | null;
+  /** Apps: time from launch to the first screen, and how often the app crashed. */
+  start_ms: number | null;
+  crashes: number;
 }
 export interface SessionsResponse {
   items: Session[];
@@ -387,13 +409,34 @@ export interface VitalSummary {
   poor_pct: number | null;
   samples: number;
 }
+interface HealthSummary {
+  sessions: number;
+  visitors: number;
+  /** Share of sessions without a crash. */
+  crash_free_pct: number | null;
+  errors: number;
+  /** Time from launch to the first screen, ms: typical (median) and slow (one start in ten takes longer). */
+  start_p50: number | null;
+  start_p90: number | null;
+}
+export interface AppHealth extends HealthSummary {
+  crashes: number;
+  crash_free_users_pct: number | null;
+  start_samples: number;
+  timeseries: { date: string; crash_free_pct: number | null; start_p50: number | null; start_p90: number | null }[];
+  by_version: ({ value: string } & HealthSummary)[];
+  by_model: ({ value: string } & HealthSummary)[];
+}
+
 export interface PerformanceResponse {
+  /** Starts and crashes of an app; null for websites. */
+  app: AppHealth | null;
   vitals: Record<VitalKey, VitalSummary>;
   timeseries: ({ date: string } & Partial<Record<VitalKey, number | null>>)[];
   by_page: ({ path: string; samples: number } & Partial<Record<VitalKey, number | null>>)[];
   by_device: { device_type: string; lcp: number | null; inp: number | null; cls: number | null; samples: number }[];
   by_browser: { browser: string; lcp: number | null; inp: number | null; cls: number | null; samples: number }[];
-  errors: { message: string; source: string | null; count: number; sessions: number; last_seen: Timestamp | null }[];
+  errors: { message: string; source: string | null; count: number; crashes: number; sessions: number; last_seen: Timestamp | null }[];
   failed_resources: { url: string; resource_type: string | null; count: number }[];
   page_load: { path: string; avg_load_ms: number | null; avg_dom_ready_ms: number | null; avg_ttfb_ms: number | null; samples: number }[];
 }
@@ -405,6 +448,8 @@ export interface HeatmapPage {
   clicks: number;
   pageviews: number;
   has_snapshot: boolean;
+  /** Someone scrolled it. Always false in native apps, whose SDKs do not report scrolling. */
+  scrolls: boolean;
 }
 export interface ClickPoint {
   x: number;

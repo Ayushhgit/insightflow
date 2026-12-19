@@ -1,7 +1,7 @@
 /** Overview, traffic, pages and engagement reports. */
-import type { EngagementResponse, OverviewResponse, PagesResponse, PageRow, TrafficResponse } from "@/api/types";
+import type { DetailKey, EngagementResponse, OverviewResponse, PagesResponse, PageRow, TrafficResponse } from "@/api/types";
 import type { SessionRecord } from "../../shared/model";
-import { bounced, bucketLabel, bucketStart, converted, entryPath, exitPath, fillBuckets, measured, type Ctx } from "./ctx";
+import { bounced, bucketLabel, bucketStart, converted, dimension, entryPath, exitPath, fillBuckets, measured, sessionMs, type Ctx } from "./ctx";
 import { avg, changePct, group, iso, median, pct, round } from "./util";
 
 type Metrics = OverviewResponse["metrics"];
@@ -15,6 +15,7 @@ export function coreMetrics(ctx: Pick<Ctx, "sessions" | "conv">): Record<MetricK
   let engaged = 0;
   let bounces = 0;
   let conv = 0;
+  let crashed = 0;
   for (const r of ss) {
     visitors.add(r.vid);
     if (!r.nw) returning.add(r.vid);
@@ -22,6 +23,7 @@ export function coreMetrics(ctx: Pick<Ctx, "sessions" | "conv">): Record<MetricK
     engaged += r.en;
     if (bounced(r, ctx.conv)) bounces++;
     if (converted(r, ctx.conv)) conv++;
+    if (r.cr) crashed++;
   }
   const n = ss.length;
   return {
@@ -33,6 +35,7 @@ export function coreMetrics(ctx: Pick<Ctx, "sessions" | "conv">): Record<MetricK
     bounce_rate: pct(bounces, n),
     returning_pct: pct(returning.size, visitors.size),
     conversion_rate: ctx.conv.size ? pct(conv, n) : null,
+    crash_free_pct: ss.some((r) => r.ax) ? pct(n - crashed, n, 2) : null,
   };
 }
 
@@ -91,6 +94,7 @@ export function overview(ctx: Ctx, prev: Ctx | null): OverviewResponse {
     .map(([channel, a]) => ({ channel, visitors: a.v.size, sessions: a.s.length }))
     .sort((a, b) => b.sessions - a.sessions);
   const devices = visitorsBy(ctx.sessions, (r) => r.dv).map((r) => ({ device_type: r.k, visitors: r.visitors }));
+  const inApp = ctx.sessions.filter((r) => r.ax);
   return {
     range: {
       from: iso(ctx.start)!,
@@ -104,10 +108,20 @@ export function overview(ctx: Ctx, prev: Ctx | null): OverviewResponse {
     previous_timeseries: prev ? timeseries(prev) : [],
     sources,
     devices,
+    versions: visitorsBy(inApp, (r) => r.br, 10).map((r) => ({ version: r.k, visitors: r.visitors })),
+    platforms: visitorsBy(inApp, (r) => r.os, 10).map((r) => ({ os: r.k, visitors: r.visitors })),
     top_pages: pageStats(ctx.sessions)
       .slice(0, 10)
       .map((p) => ({ path: p.path, pageviews: p.pageviews, visitors: p.visitors })),
   };
+}
+
+const DETAILS: DetailKey[] = ["city", "network", "model", "os_version", "language"];
+
+/** Visitors per value; visits that do not tell are left out rather than shown as a large "unknown". */
+function detail(ss: SessionRecord[], key: DetailKey) {
+  const of = dimension[key];
+  return visitorsBy(ss.filter((r) => of(r)), of).map((r) => ({ value: r.k, visitors: r.visitors }));
 }
 
 export function traffic(ctx: Ctx): TrafficResponse {
@@ -154,6 +168,7 @@ export function traffic(ctx: Ctx): TrafficResponse {
     devices: visitorsBy(ss, (r) => r.dv).map((r) => ({ device_type: r.k, visitors: r.visitors })),
     browsers: visitorsBy(ss, (r) => r.br).map((r) => ({ browser: r.k, visitors: r.visitors })),
     os: visitorsBy(ss, (r) => r.os).map((r) => ({ os: r.k, visitors: r.visitors })),
+    details: Object.fromEntries(DETAILS.map((k) => [k, detail(ss, k)])) as TrafficResponse["details"],
     landing_pages: landing,
     exit_pages: exits,
   };
@@ -235,7 +250,7 @@ export function frustratedElements(ss: SessionRecord[], kind: "r" | "d", limit =
 export function engagement(ctx: Ctx): EngagementResponse {
   const ss = ctx.sessions;
   const n = ss.length;
-  const durs = ss.map((r) => (r.e - r.s) / 1000);
+  const durs = ss.map((r) => sessionMs(r) / 1000);
   const r1 = (v: number | null) => (n && v !== null ? round(v, 1) : null);
   const f = { rage_clicks: 0, dead_clicks: 0, errors: 0, quickbacks: 0, sessions_with_rage: 0, sessions_with_errors: 0, total_sessions: n };
   for (const r of ss) {
@@ -255,7 +270,7 @@ export function engagement(ctx: Ctx): EngagementResponse {
   }
   const ts = group(ss, (r) => String(bucketStart(ctx, r.s)), () => ({ en: [] as number[], d: [] as number[] }), (a, r) => {
     a.en.push(r.en / 1000);
-    a.d.push((r.e - r.s) / 1000);
+    a.d.push(sessionMs(r) / 1000);
   });
   const forms = group(
     ss.flatMap((r) => r.fm.map(([form, idx, sub]) => ({ form, path: r.pv[idx]?.p ?? "/", sub }))),

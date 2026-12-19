@@ -1,3 +1,4 @@
+import type { ProjectKind } from "../../shared/model";
 import { isNum } from "./utils";
 
 /**
@@ -124,7 +125,7 @@ export function fmtBucket(v: string, interval: "hour" | "day" | string = "day"):
   if (t === null) return String(v);
   const d = new Date(t);
   if (interval === "hour" || (typeof v === "string" && v.length > 10 && !v.endsWith("T00:00:00"))) {
-    return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" }).format(d);
+    return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(d);
   }
   return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" }).format(d);
 }
@@ -141,6 +142,7 @@ const CHANNEL_LABELS: Record<string, string> = {
   referral: "Referral",
   paid: "Paid",
   email: "Email",
+  app_store: "App store",
 };
 
 export function channelLabel(c: string | null | undefined): string {
@@ -170,11 +172,25 @@ const EVENT_LABELS: Record<string, string> = {
   $form_start: "Started a form",
   $form_submit: "Submitted a form",
   $form_abandon: "Abandoned a form",
+  $app_open: "Opened the app",
+  $app_background: "Left the app",
 };
 
-export function eventLabel(name: string | null | undefined): string {
+/** The same events in an app. */
+const APP_EVENT_LABELS: Record<string, string> = {
+  $pageview: "Screen view",
+  $pageleave: "Left screen",
+  $click: "Tap",
+  $rageclick: "Rage tap",
+  $deadclick: "Dead tap",
+  $exception: "Error",
+  $performance: "Load timing",
+  $identify: "Identified user",
+};
+
+export function eventLabel(name: string | null | undefined, kind: ProjectKind = "web"): string {
   if (!name) return DASH;
-  return EVENT_LABELS[name] ?? name;
+  return (kind === "app" ? APP_EVENT_LABELS[name] : undefined) ?? EVENT_LABELS[name] ?? name;
 }
 
 export function isBuiltinEvent(name: string | null | undefined): boolean {
@@ -186,11 +202,19 @@ export function plural(n: number | null | undefined, one: string, many = `${one}
   return `${fmtInt(n)} ${n === 1 ? one : many}`;
 }
 
+/** An event as a title: built-in events get their plain-language label, "purchase_completed" becomes "Purchase completed". */
+export function eventTitle(name: string, kind: ProjectKind = "web"): string {
+  if (isBuiltinEvent(name)) return eventLabel(name, kind);
+  const s = name.replace(/[_-]+/g, " ").trim();
+  return s ? s[0].toUpperCase() + s.slice(1) : name;
+}
+
 /** Short, stable, readable name for an anonymous visitor id ("Visitor 438b2"). Identified users show their id. */
-export function visitorLabel(visitorId: string | null | undefined, userId?: string | null): string {
+export function visitorLabel(visitorId: string | null | undefined, userId?: string | null, kind: ProjectKind = "web"): string {
   if (userId) return userId;
-  if (!visitorId) return "Unknown visitor";
-  return `Visitor ${visitorId.replace(/[^a-z0-9]/gi, "").slice(0, 5)}`;
+  const who = kind === "app" ? "User" : "Visitor";
+  if (!visitorId) return `Unknown ${who.toLowerCase()}`;
+  return `${who} ${visitorId.replace(/[^a-z0-9]/gi, "").slice(0, 5)}`;
 }
 
 const regionNames = typeof Intl !== "undefined" && "DisplayNames" in Intl ? new Intl.DisplayNames(undefined, { type: "region" }) : null;

@@ -3,7 +3,7 @@
  * styles, text and image addresses are read. Typed text is replaced by dots and masked text by asterisks while drawing, so
  * the real text never gets into a picture.
  */
-import { firstView, HOST_TEXT, HOST_VIEW, isHidden, nativeTag, walk, type Fiber, type Rect } from "../fiber";
+import { HOST_TEXT, HOST_VIEW, isHidden, nativeTag, walk, type Fiber, type Rect } from "../fiber";
 import { isBlock, isMask } from "../marks";
 import { maskText, maskWords } from "../privacy";
 import { describeControl, reactsToTaps, TEXT_INPUT, type Control } from "../targets";
@@ -30,7 +30,10 @@ export interface DrawOptions {
   maskAllInputs: boolean;
   fontScale: number;
   ios: boolean;
-  /** Position of a native view, or null when it is not known. */
+  /**
+   * Position of a native view, or null when it has none. Android on the old architecture leaves out views that only
+   * group others (React Native calls them layout-only), so any view may be missing while its children are there.
+   */
   rectOf: (f: Fiber) => Rect | null;
 }
 
@@ -51,6 +54,12 @@ const intersect = (a: Rect, b: Rect): Rect => {
   const x = Math.max(a.x, b.x);
   const y = Math.max(a.y, b.y);
   return { x, y, w: Math.min(a.x + a.w, b.x + b.w) - x, h: Math.min(a.y + a.h, b.y + b.h) - y };
+};
+
+/** Room for a wider font, on the side where the text ends. */
+const widened = (r: Rect, align: unknown): Rect => {
+  const more = r.w * 0.15;
+  return { ...r, x: r.x - (align === "right" ? more : align === "center" ? more / 2 : 0), w: r.w + more };
 };
 
 /** Native views whose content React does not know. */
@@ -91,9 +100,22 @@ export function isSensitiveInput(p: P): boolean {
   );
 }
 
+/** Position of the first view below `f` that has one. */
+function outermostRect(f: Fiber, rectOf: DrawOptions["rectOf"]): Rect | null {
+  let r: Rect | null = null;
+  walk(
+    f,
+    (c) => {
+      if (!r && c.tag === HOST_VIEW) r = rectOf(c);
+      return !r;
+    },
+    500,
+  );
+  return r;
+}
+
 export function drawScreen(root: Fiber, o: DrawOptions): Picture | null {
-  const outermost = firstView(root);
-  const screen = outermost && o.rectOf(outermost);
+  const screen = outermostRect(root, o.rectOf);
   if (!screen || screen.w < 1 || screen.h < 1) return null;
 
   const layers: Node[][] = [[]];
@@ -204,7 +226,7 @@ export function drawScreen(root: Fiber, o: DrawOptions): Picture | null {
     walk(screenFiber, (c) => {
       if (c.tag !== HOST_VIEW) return;
       if (c.type === "RNSScreenStackHeaderConfig") config = c;
-      else body ??= o.rectOf(c);
+      else if (!body && !(body = o.rectOf(c))) return;
       return false;
     });
     const bar = config as Fiber | null;
@@ -245,7 +267,8 @@ export function drawScreen(root: Fiber, o: DrawOptions): Picture | null {
     walk(f, (c) => {
       if (c.tag !== HOST_VIEW) return;
       const r = o.rectOf(c);
-      if (r && r.w > 0 && r.h > 0) out.push(element(elementId(nativeTag(c) ?? 0), "div", place(r, at) + `background:${BLOCKED};border-radius:4px;`));
+      if (!r) return;
+      if (r.w > 0 && r.h > 0) out.push(element(elementId(nativeTag(c) ?? 0), "div", place(r, at) + `background:${BLOCKED};border-radius:4px;`));
       return false;
     });
   };
@@ -255,10 +278,19 @@ export function drawScreen(root: Fiber, o: DrawOptions): Picture | null {
   const textBlock = (f: Fiber, tag: number, p: P, style: Style, r: Rect, at: Place): ElementNode => {
     const size = (typeof style.fontSize === "number" ? style.fontSize : 14) * o.fontScale;
     const line = typeof style.lineHeight === "number" ? style.lineHeight * o.fontScale : size * 1.35;
-    // One line stays one line even if the stand-in font runs a little wider than the app's own.
-    const single = r.h < line * 1.7;
-    const wrap = single ? `white-space:nowrap;${p.numberOfLines === 1 ? "overflow:hidden;text-overflow:ellipsis;" : ""}` : "white-space:pre-wrap;overflow:hidden;";
-    const el = element(elementId(tag), "div", place(r, at) + boxCss(style) + textCss(style, o.fontScale) + wrap + padding(style));
+    // Newer versions of React Native make "overflow: hidden" part of every text.
+    const look = boxCss(style).replace("overflow:hidden;", "");
+    let box = r;
+    let wrap = "white-space:pre-wrap;overflow:hidden;";
+    if (r.h < line * 1.7) {
+      // One line stays one line, and whole: the stand-in font may run wider than the app's own.
+      wrap = "white-space:pre;";
+      if (p.numberOfLines === 1) {
+        wrap += "overflow:hidden;text-overflow:ellipsis;";
+        if (!look) box = widened(r, style.textAlign);
+      }
+    }
+    const el = element(elementId(tag), "div", place(box, at) + look + textCss(style, o.fontScale) + wrap + padding(style));
     el.c = inline(f, tag, at.masked || o.maskAllText);
     return el;
   };

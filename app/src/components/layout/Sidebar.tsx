@@ -65,7 +65,8 @@ export function Sidebar({
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }) {
-  const { href } = useWorkspace();
+  const { href, project } = useWorkspace();
+  const isApp = project?.kind === "app";
 
   const content = (isMobile: boolean) => {
     const compact = collapsed && !isMobile;
@@ -84,7 +85,8 @@ export function Sidebar({
           <WorkspaceSwitcher compact={compact} />
         </div>
         <nav className="flex-1 overflow-y-auto px-2 pb-3" aria-label="Main">
-          {NAV.map((item) => {
+          {NAV.map(({ app, ...item }) => {
+            if (isApp && app) item.label = app;
             const showGroup = item.group !== lastGroup;
             lastGroup = item.group;
             const link = (

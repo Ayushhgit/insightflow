@@ -60,14 +60,22 @@ class FakeNavigation {
   }
 }
 
-/** An app with navigation around it, attached the way wrap() does it. */
+/**
+ * An app with navigation around it, attached the way wrap() does it. The outermost view is React Native's own container,
+ * which Android leaves out on the old architecture (the one this stand-in plays): it has no position.
+ */
 function mount(c: Client, nav: FakeNavigation, text = "Filter coffee"): Screen {
   const Ref = createContext<unknown>(undefined);
   const s = new Screen(
     createElement(
       Ref.Provider,
       { value: nav },
-      host("RCTView", [0, 0, 412, 915], null, host("RCTView", [20, 100, 300, 50], { testID: "buy", onClick: () => {} }, host("RCTText", [30, 110, 100, 20], null, text))),
+      host(
+        "RCTView",
+        null,
+        { pointerEvents: "box-none" },
+        host("RCTView", [0, 0, 412, 915], null, host("RCTView", [20, 100, 300, 50], { testID: "buy", onClick: () => {} }, host("RCTText", [30, 110, 100, 20], null, text))),
+      ),
     ),
   );
   c.attach({ _reactInternals: s.root.child as Fiber });
@@ -176,12 +184,28 @@ describe("a visit", () => {
     expect(events().at(-1)!.i).toBe("42");
   });
 
-  it("calls the app one screen when nothing names screens", async () => {
+  it("begins the visit with the first screen, not when the SDK is ready", async () => {
+    const c = new Client();
+    c.start({ projectId: "if_key", apiHost: "https://if.test", storage });
+    await run(300);
+    c.screen("Welcome");
+    await run(1500);
+    c.laidOut();
+    await run(500);
+    const [open, view] = events();
+    expect([open.n, view.n]).toEqual(["$app_open", "$pageview"]);
+    expect([open.t, view.t, parseInt(open.s.split("-")[0], 36)]).toEqual([T0 + 300, T0 + 300, T0 + 300]);
+    expect(open.pr!.cold).toBe(true);
+  });
+
+  it("calls the app one screen when nothing names screens, and counts all the time it was open", async () => {
     await launch();
-    await run(5000);
+    await run(6000);
     device.background();
     await run(100);
-    expect(events().filter((e) => e.n === "$pageview").map(screenOf)).toEqual(["Main"]);
+    const [open, view] = events();
+    expect([view.n, screenOf(view), view.t]).toEqual(["$pageview", "Main", open.t]);
+    expect(events().reduce((n, e) => n + (e.n === "$engagement" ? (e.pr!.engaged_ms as number) : 0), 0)).toBeGreaterThan(5900);
   });
 
   it("puts a campaign link on the first screen only, without its secrets", async () => {
@@ -313,6 +337,30 @@ describe("errors", () => {
     expect(screenOf(crash)).toBe("Cart");
   });
 
+  it.each([
+    ["a little later, in the same visit", 2 * MIN, 1],
+    ["the next day, as a visit of its own", 24 * 60 * MIN, 2],
+  ])("reports a crash at launch %s", async (_when, pause, visits) => {
+    const g = install();
+    new Client().start({ projectId: "if_key", apiHost: "https://if.test", storage });
+    g.raise(new Error("No such font"), true);
+    await run(50);
+    kill();
+    await run(pause);
+    const c = await launch();
+    c.screen("Home");
+    await c.flush();
+    expect(events().map((e) => [e.n, e.pr?.cold ?? e.pr?.fatal])).toEqual([
+      ["$app_open", true],
+      ["$exception", true],
+      ["$app_open", true],
+      ["$pageview", undefined],
+    ]);
+    expect(events()[1].t).toBe(T0);
+    expect(new Set(events().map((e) => e.s)).size).toBe(visits);
+    expect(new Set(events().slice(0, 2).map((e) => e.s)).size).toBe(1);
+  });
+
   it("reports caught errors, and repeats only a few times", async () => {
     const g = install();
     const c = await launch();
@@ -337,6 +385,25 @@ describe("consent", () => {
     c.setConsent(true);
     await run(500);
     expect(names()).toEqual(["$app_open", "$pageview", "looked_around"]);
+  });
+
+  it("keeps no crash on the device without it", async () => {
+    let raise: (e: unknown, fatal?: boolean) => void = () => {};
+    vi.stubGlobal("ErrorUtils", { getGlobalHandler: () => vi.fn(), setGlobalHandler: (h: typeof raise) => (raise = h) });
+    await launch({ requireConsent: true });
+    raise(new Error("No such font"), true);
+    await run(2000);
+    expect([...disk.keys()].filter((k) => !k.endsWith("probe"))).toEqual([]);
+  });
+
+  it("begins the visit when it is given, however long that took", async () => {
+    const c = await launch({ requireConsent: true });
+    c.screen("Home");
+    await run(5 * MIN);
+    c.setConsent(true);
+    await run(500);
+    expect(events().map((e) => [e.n, e.t - T0 >= 5 * MIN])).toEqual([["$app_open", true], ["$pageview", true]]);
+    expect(new Set(events().map((e) => e.s)).size).toBe(1);
   });
 
   it("stops, forgets and stays off when it is refused", async () => {

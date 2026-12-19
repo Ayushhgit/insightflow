@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Flame, Monitor, MousePointerClick, MousePointerBan, Move, Rows3, Search, Smartphone, Tablet } from "lucide-react";
-import { heatmapApi } from "@/api/endpoints";
+import { analyticsApi, heatmapApi } from "@/api/endpoints";
 import { isNotFound } from "@/api/client";
 import type { DeviceType } from "@/api/types";
 import { useScopedQuery } from "@/hooks/useScopedQuery";
+import { useTerms } from "@/hooks/useTerms";
 import { HeatmapView, type HeatmapMode } from "@/features/heatmap/HeatmapView";
 import { PageHeader } from "@/components/common/PageHeader";
 import { KpiStrip } from "@/components/common/KpiCard";
@@ -25,8 +26,23 @@ const DEVICES: { value: DeviceType; label: string; icon: typeof Monitor }[] = [
 
 export default function HeatmapsPage() {
   const [params, setParams] = useSearchParams();
-  const device = (["desktop", "tablet", "mobile"].includes(params.get("device") ?? "") ? params.get("device") : "desktop") as DeviceType;
-  const mode = (["clicks", "scroll", "movement"].includes(params.get("type") ?? "") ? params.get("type") : "clicks") as HeatmapMode;
+  const t = useTerms();
+  const isApp = t.kind === "app";
+
+  // Open on the device most people use.
+  const trafficQ = useScopedQuery("traffic", analyticsApi.traffic);
+  const used = useMemo(
+    () =>
+      [...(trafficQ.data?.devices ?? [])]
+        .sort((a, b) => b.visitors - a.visitors)
+        .map((d) => d.device_type)
+        .filter((d): d is DeviceType => DEVICES.some((x) => x.value === d)),
+    [trafficQ.data],
+  );
+  const chosen = DEVICES.find((d) => d.value === params.get("device"))?.value;
+  const device: DeviceType = chosen ?? used[0] ?? (isApp ? "mobile" : "desktop");
+  const deviceKnown = !!chosen || !trafficQ.isPending;
+  const devices = isApp ? DEVICES.filter((d) => d.value === device || used.includes(d.value)) : DEVICES;
   const [search, setSearch] = useState("");
   const set = (k: string, v: string) =>
     setParams((p) => {
@@ -35,12 +51,16 @@ export default function HeatmapsPage() {
       return n;
     });
 
-  const pagesQ = useScopedQuery("heatmap-pages", (s) => heatmapApi.pages(s, device), [device]);
+  const pagesQ = useScopedQuery("heatmap-pages", (s) => heatmapApi.pages(s, device), [device], { enabled: deviceKnown });
   const pages = useMemo(() => [...(pagesQ.data ?? [])].sort((a, b) => b.clicks - a.clicks || b.pageviews - a.pageviews), [pagesQ.data]);
   const path = params.get("path") ?? pages[0]?.path ?? null;
-  const filteredPages = pages.filter((p) => p.path.toLowerCase().includes(search.toLowerCase()));
+  const filteredPages = pages.filter((p) => t.pageName(p.path).toLowerCase().includes(search.toLowerCase()));
+  // Native apps report taps. Scrolling and cursor movement exist on websites and in apps built with web technology.
+  const tapsOnly = isApp && !pages.some((p) => p.scrolls);
+  const modes: HeatmapMode[] = tapsOnly ? ["clicks"] : device === "mobile" ? ["clicks", "scroll"] : ["clicks", "scroll", "movement"]; // a phone has no cursor
+  const mode = modes.find((m) => m === params.get("type")) ?? "clicks";
 
-  const enabled = !!path;
+  const enabled = !!path && deviceKnown;
   const snapshotQ = useScopedQuery(
     "heatmap-snapshot",
     async (s) => {
@@ -68,9 +88,9 @@ export default function HeatmapsPage() {
 
   const stat =
     mode === "clicks"
-      ? plural(clicksQ.data?.total_clicks ?? 0, "click")
+      ? plural(clicksQ.data?.total_clicks ?? 0, t.click)
       : mode === "scroll"
-        ? `${plural(scrollQ.data?.pageviews ?? 0, "page view")} measured`
+        ? `${plural(scrollQ.data?.pageviews ?? 0, t.view)} measured`
         : `${plural(moveQ.data?.total_points ?? 0, "cursor position")} sampled`;
   const isEmpty =
     (mode === "clicks" && clicksQ.data && clicksQ.data.points.length === 0) ||
@@ -82,43 +102,60 @@ export default function HeatmapsPage() {
     <div>
       <PageHeader
         title="Heatmaps"
-        description="See where visitors click, how far down they scroll and where their cursor goes, page by page."
+        description={
+          isApp
+            ? "See where people tap, screen by screen."
+            : "See where visitors click, how far down they scroll and where their cursor goes, page by page."
+        }
         scope="date"
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Tabs value={mode} onValueChange={(v) => set("type", v)}>
-          <TabsList aria-label="Heatmap type">
-            <TabsTrigger value="clicks">
-              <MousePointerClick /> Clicks
-            </TabsTrigger>
-            <TabsTrigger value="scroll">
-              <Rows3 /> Scroll<span className="hidden sm:inline"> depth</span>
-            </TabsTrigger>
-            <TabsTrigger value="movement">
-              <Move /> <span className="hidden sm:inline">Cursor movement</span><span className="sm:hidden">Movement</span>
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-        <Tabs value={device} onValueChange={(v) => set("device", v)}>
-          <TabsList aria-label="Device">
-            {DEVICES.map((d) => (
-              <TabsTrigger key={d.value} value={d.value}>
-                <d.icon /> {d.label}
+        {!tapsOnly && (
+          <Tabs value={mode} onValueChange={(v) => set("type", v)}>
+            <TabsList aria-label="Heatmap type">
+              <TabsTrigger value="clicks">
+                <MousePointerClick /> {t.Clicks}
               </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+              <TabsTrigger value="scroll">
+                <Rows3 /> Scroll<span className="hidden sm:inline"> depth</span>
+              </TabsTrigger>
+              {modes.includes("movement") && (
+                <TabsTrigger value="movement">
+                  <Move /> <span className="hidden sm:inline">Cursor movement</span>
+                  <span className="sm:hidden">Movement</span>
+                </TabsTrigger>
+              )}
+            </TabsList>
+          </Tabs>
+        )}
+        {devices.length > 1 && (
+          <Tabs value={device} onValueChange={(v) => set("device", v)}>
+            <TabsList aria-label="Device">
+              {devices.map((d) => (
+                <TabsTrigger key={d.value} value={d.value}>
+                  <d.icon /> {isApp && d.value === "mobile" ? "Phone" : d.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        )}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
         {/* Page list */}
         <Card className="flex max-h-72 flex-col overflow-hidden lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:self-start">
           <div className="space-y-2.5 px-3 pb-2 pt-3.5">
-            <h2 className="px-1 text-[15px] font-semibold">Pages</h2>
+            <h2 className="px-1 text-[15px] font-semibold">{t.Pages}</h2>
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input className="pl-8" placeholder="Find a page" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Find a page" />
+              <Input
+                className="pl-8"
+                placeholder={`Find a ${t.page}`}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label={`Find a ${t.page}`}
+              />
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
@@ -127,9 +164,13 @@ export default function HeatmapsPage() {
             ) : pagesQ.isError ? (
               <ErrorState error={pagesQ.error} onRetry={() => pagesQ.refetch()} compact />
             ) : filteredPages.length === 0 ? (
-              <EmptyState compact title={pages.length ? "No matching pages" : "No heatmap data yet"} description={pages.length ? undefined : `No ${device} visits recorded in this period.`} />
+              <EmptyState
+                compact
+                title={pages.length ? `No matching ${t.pages}` : "No heatmap data yet"}
+                description={pages.length ? undefined : `No ${device} ${t.visits} recorded in this period.`}
+              />
             ) : (
-              <ul className="space-y-px" role="listbox" aria-label="Pages">
+              <ul className="space-y-px" role="listbox" aria-label={t.Pages}>
                 {filteredPages.map((p) => (
                   <li key={p.path}>
                     <button
@@ -142,11 +183,11 @@ export default function HeatmapsPage() {
                         p.path === path && "bg-accent text-accent-foreground hover:bg-accent",
                       )}
                     >
-                      <span className="block truncate text-[14px] font-medium" title={p.path}>
-                        {p.path}
+                      <span className="block truncate text-[14px] font-medium" title={t.pageName(p.path)}>
+                        {t.pageName(p.path)}
                       </span>
                       <span className="mt-0.5 block text-[12.5px] text-muted-foreground">
-                        {plural(p.clicks, "click")}, {plural(p.pageviews, "view")}
+                        {plural(p.clicks, t.click)}, {plural(p.pageviews, "view")}
                       </span>
                     </button>
                   </li>
@@ -156,13 +197,23 @@ export default function HeatmapsPage() {
           </div>
         </Card>
 
-        <div className="min-w-0 space-y-4">
+        <div
+          className={cn(
+            "grid min-w-0 items-start gap-4 [&>*]:min-w-0",
+            tapsOnly && device === "mobile" && "xl:grid-cols-[minmax(0,4fr)_minmax(0,6fr)]",
+          )}
+        >
           {mode === "scroll" && scrollQ.data && (
             <KpiStrip
               size="sm"
               items={[
-                { key: "pv", label: "Page views measured", value: fmtInt(scrollQ.data.pageviews) },
-                { key: "fold", label: "Screen height", value: scrollQ.data.avg_fold_px ? `${fmtInt(scrollQ.data.avg_fold_px)} px` : "—", hint: "Average visible area before scrolling (the fold)" },
+                { key: "pv", label: `${t.Views} measured`, value: fmtInt(scrollQ.data.pageviews) },
+                {
+                  key: "fold",
+                  label: "Screen height",
+                  value: scrollQ.data.avg_fold_px ? `${fmtInt(scrollQ.data.avg_fold_px)} px` : "—",
+                  hint: "Average visible area before scrolling (the fold)",
+                },
                 { key: "50", label: "Scrolled halfway", value: fmtPct(reached(50)) },
                 { key: "100", label: "Reached the bottom", value: fmtPct(reached(100)) },
               ]}
@@ -173,15 +224,19 @@ export default function HeatmapsPage() {
           <Card className="min-w-0">
             <CardHeader className="items-center">
               <div className="min-w-0">
-                <CardTitle className="truncate">{path ?? "Select a page"}</CardTitle>
+                <CardTitle className="truncate">{path ? t.pageName(path) : `Select a ${t.page}`}</CardTitle>
                 <CardDescription>
-                  {!path ? "Pick a page from the list" : loading ? "Loading…" : `${stat} on ${device} in this period`}
+                  {!path ? `Pick a ${t.page} from the list` : loading ? "Loading…" : `${stat} on ${device} in this period`}
                 </CardDescription>
               </div>
             </CardHeader>
             <CardContent>
               {!path ? (
-                <EmptyState icon={<Flame />} title="No page selected" description="Heatmaps appear once pages get visits." />
+                <EmptyState
+                  icon={<Flame />}
+                  title={`No ${t.page} selected`}
+                  description={isApp ? "Heatmaps appear once people use the app." : "Heatmaps appear once pages get visits."}
+                />
               ) : loading ? (
                 <Skeleton className="h-[60vh] w-full" />
               ) : err && !activeQ.data ? (
@@ -190,16 +245,11 @@ export default function HeatmapsPage() {
                 <div className="max-h-[78vh] overflow-y-auto">
                   {isEmpty && (
                     <div className="mb-3 rounded-md bg-muted px-3 py-2.5 text-[13px] text-muted-foreground">
-                      No {mode === "clicks" ? "clicks" : mode === "scroll" ? "scrolling" : "cursor movement"} recorded on this page on {device} in this period.
+                      No {mode === "clicks" ? t.clicks : mode === "scroll" ? "scrolling" : "cursor movement"} recorded on this {t.page} on {device} in
+                      this period.
                     </div>
                   )}
-                  <HeatmapView
-                    mode={mode}
-                    snapshot={snapshotQ.data ?? null}
-                    clicks={clicksQ.data}
-                    scroll={scrollQ.data}
-                    movement={moveQ.data}
-                  />
+                  <HeatmapView mode={mode} snapshot={snapshotQ.data ?? null} clicks={clicksQ.data} scroll={scrollQ.data} movement={moveQ.data} />
                 </div>
               )}
             </CardContent>
@@ -207,8 +257,8 @@ export default function HeatmapsPage() {
 
           {mode === "clicks" && (
             <DataTable
-              title="Most clicked elements"
-              description={path ? `On ${path}` : undefined}
+              title={`Most ${t.clicked} elements`}
+              description={path ? `On ${isApp ? t.pagePhrase(path) : path}` : undefined}
               exportName="heatmap-top-elements"
               rows={clicksQ.data?.top_elements}
               loading={!!path && clicksQ.isPending}
@@ -217,8 +267,8 @@ export default function HeatmapsPage() {
               rowKey={(r, i) => `${r.selector}-${i}`}
               initialSort={{ key: "clicks", dir: "desc" }}
               pageSize={10}
-              emptyTitle="No clicks"
-              emptyDescription={path ? "Nobody clicked anything on this page in this period." : "Select a page."}
+              emptyTitle={`No ${t.clicks}`}
+              emptyDescription={path ? `Nobody ${t.clicked} anything on this ${t.page} in this period.` : `Select a ${t.page}.`}
               columns={[
                 {
                   key: "selector",
@@ -233,8 +283,8 @@ export default function HeatmapsPage() {
                     </div>
                   ),
                 },
-                { key: "clicks", header: "Clicks", align: "right", bar: true, cell: (r) => fmtInt(r.clicks) },
-                { key: "pct", header: "Share of clicks", align: "right", className: "hidden sm:table-cell", cell: (r) => fmtPct(r.pct) },
+                { key: "clicks", header: t.Clicks, align: "right", bar: true, cell: (r) => fmtInt(r.clicks) },
+                { key: "pct", header: `Share of ${t.clicks}`, align: "right", className: "hidden sm:table-cell", cell: (r) => fmtPct(r.pct) },
                 {
                   key: "rage_clicks",
                   header: "Problems",
@@ -247,13 +297,13 @@ export default function HeatmapsPage() {
                     ) : (
                       <span className="inline-flex flex-wrap gap-1">
                         {r.rage_clicks > 0 && (
-                          <span className="inline-flex h-6 items-center gap-1 rounded-md bg-destructive/10 px-1.5 text-[12px] font-medium text-destructive tabular">
-                            <Flame className="size-3.5" aria-hidden /> {plural(r.rage_clicks, "rage click")}
+                          <span className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-md bg-destructive/10 px-1.5 text-[12px] font-medium text-destructive tabular">
+                            <Flame className="size-3.5" aria-hidden /> {plural(r.rage_clicks, `rage ${t.click}`)}
                           </span>
                         )}
                         {r.dead_clicks > 0 && (
-                          <span className="inline-flex h-6 items-center gap-1 rounded-md bg-warning/15 px-1.5 text-[12px] font-medium text-[color-mix(in_oklch,var(--warning)_70%,var(--foreground))] tabular">
-                            <MousePointerBan className="size-3.5" aria-hidden /> {plural(r.dead_clicks, "dead click")}
+                          <span className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-md bg-warning/15 px-1.5 text-[12px] font-medium text-[color-mix(in_oklch,var(--warning)_70%,var(--foreground))] tabular">
+                            <MousePointerBan className="size-3.5" aria-hidden /> {plural(r.dead_clicks, `dead ${t.click}`)}
                           </span>
                         )}
                       </span>

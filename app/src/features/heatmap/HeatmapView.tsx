@@ -2,14 +2,20 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Player, isPlayable, type ReplayEvent } from "@insightflow/replay";
 import { ImageOff } from "lucide-react";
 import type { ClickHeatmap, MovementHeatmap, ScrollHeatmap, SnapshotResponse } from "@/api/types";
+import { useTerms } from "@/hooks/useTerms";
 import { fmtPct, pctValue } from "@/lib/format";
-import { isNum } from "@/lib/utils";
+import { cn, isNum } from "@/lib/utils";
 import { HEAT_GRADIENT_CSS, heatColor, renderDensity, type DensityPoint } from "./density";
 
 export type HeatmapMode = "clicks" | "scroll" | "movement";
 
 const MAX_CANVAS_SIDE = 16000;
 const MAX_CANVAS_PIXELS = 36_000_000;
+/** Pages up to this wide come from phones: enlarging them to the full card would only blur them. */
+const PHONE_WIDTH = 600;
+
+/** Distance from a point to a rectangle; 0 inside it. */
+const distance = (r: DOMRect, x: number, y: number) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
 
 /**
  * Renders the page snapshot (paused replay Player) at doc_w × doc_h, scaled to
@@ -29,11 +35,13 @@ export function HeatmapView({
   scroll?: ScrollHeatmap;
   movement?: MovementHeatmap;
 }) {
+  const t = useTerms();
+  const isApp = t.kind === "app";
   const outerRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const [containerW, setContainerW] = useState(0);
+  const [availableW, setAvailableW] = useState(0);
   const [layoutTick, setLayoutTick] = useState(0);
   const [snapshotError, setSnapshotError] = useState<string | null>(null);
 
@@ -58,16 +66,20 @@ export function HeatmapView({
     if (!el) return;
     const ro = new ResizeObserver((entries) => {
       const w = entries[0]?.contentRect.width ?? 0;
-      setContainerW(Math.floor(w));
+      setAvailableW(Math.floor(w));
     });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  const scale = containerW > 0 ? containerW / docW : 0;
+  const phone = docW <= PHONE_WIDTH;
+  // An app's screen has a fixed size: show all of it at once. Web pages are as long as they are, so those scroll.
+  const maxScale = isApp ? Math.max(0.45, (window.innerHeight * 0.7) / docH) : phone ? 1.1 : Number.POSITIVE_INFINITY;
+  const scale = availableW > 0 ? Math.min(availableW / docW, maxScale) : 0;
+  const containerW = Math.floor(docW * scale);
   const cssH = Math.round(docH * scale);
 
-  const mounted = containerW > 0;
+  const mounted = availableW > 0;
 
   // ---- Snapshot via a paused replay Player ----
   useEffect(() => {
@@ -77,7 +89,7 @@ export function HeatmapView({
     if (!root || !snapshot || !snapshot.events?.length) return;
     const events = [...snapshot.events].sort((a, b) => a.timestamp - b.timestamp) as unknown as ReplayEvent[];
     if (!isPlayable(events)) {
-      setSnapshotError("Snapshot has no page capture in a supported format.");
+      setSnapshotError("it is in an unsupported format");
       return;
     }
     let r: Player;
@@ -94,7 +106,7 @@ export function HeatmapView({
       if (!alive) return;
       r.setViewport(snapshot.doc_w, snapshot.doc_h);
       iframeRef.current = r.iframe;
-      setLayoutTick((t) => t + 1);
+      setLayoutTick((n) => n + 1);
     };
     void r.ready.then(() => {
       if (!alive) return;
@@ -106,7 +118,7 @@ export function HeatmapView({
 
     return () => {
       alive = false;
-      timers.forEach((t) => clearTimeout(t));
+      timers.forEach((id) => clearTimeout(id));
       r.destroy();
       root.innerHTML = "";
       iframeRef.current = null;
@@ -119,21 +131,27 @@ export function HeatmapView({
     if (mode === "clicks") {
       const doc = iframeRef.current?.contentDocument ?? null;
       const win = iframeRef.current?.contentWindow ?? null;
-      const cache = new Map<string, DOMRect | null>();
+      const cache = new Map<string, DOMRect[]>();
+      const matches = (selector: string): DOMRect[] => {
+        let found = cache.get(selector);
+        if (!found) {
+          try {
+            found = [...(doc?.querySelectorAll(selector) ?? [])].map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+          } catch {
+            found = []; // not a CSS selector: native apps describe controls in words
+          }
+          cache.set(selector, found);
+        }
+        return found;
+      };
       return (clicks?.points ?? []).map((p) => {
         let rect: DOMRect | null = null;
         if (doc && p.selector && isNum(p.ex) && isNum(p.ey)) {
-          if (cache.has(p.selector)) rect = cache.get(p.selector) ?? null;
-          else {
-            try {
-              const el = doc.querySelector(p.selector);
-              const r = el?.getBoundingClientRect();
-              rect = r && r.width > 0 && r.height > 0 ? r : null;
-            } catch {
-              rect = null; // invalid selector
-            }
-            cache.set(p.selector, rect);
-          }
+          // Several elements can share a selector, like the "Add" buttons of a list: take the one at the recorded place.
+          const k = docW / (p.doc_w || docW);
+          const x = p.x * k - (win?.scrollX ?? 0);
+          const y = p.y * k - (win?.scrollY ?? 0);
+          for (const r of matches(p.selector)) if (!rect || distance(r, x, y) < distance(rect, x, y)) rect = r;
         }
         if (rect && isNum(p.ex) && isNum(p.ey)) {
           return {
@@ -197,15 +215,17 @@ export function HeatmapView({
         <div className="flex items-start gap-2 rounded-md bg-muted px-3 py-2.5 text-[13px] text-muted-foreground">
           <ImageOff className="mt-0.5 size-4 shrink-0" />
           <span>
-            {snapshotError ? `The page picture couldn't be drawn (${snapshotError}). ` : "We don't have a picture of this page on this device yet, so activity is drawn on a blank grid. "}
-            Turn on session replay and a picture is captured on the next visit.
+            {snapshotError
+              ? `The picture of this ${t.page} couldn't be drawn (${snapshotError}). `
+              : `We don't have a picture of this ${t.page} on this device yet, so activity is drawn on a blank grid. `}
+            Turn on session replay and a picture is captured on the next {t.visit}.
           </span>
         </div>
       )}
       <div ref={outerRef} className="w-full">
         {containerW > 0 && (
           <div
-            className="relative overflow-hidden rounded-md border bg-white"
+            className={cn("relative mx-auto overflow-hidden border bg-white", phone && isApp ? "rounded-2xl" : "rounded-md")}
             style={{
               width: containerW,
               height: cssH,
@@ -230,17 +250,17 @@ export function HeatmapView({
             />
             {mode === "scroll" &&
               bands.map((b) => {
-                const t = pctValue(b.reached) / 100;
+                const share = pctValue(b.reached) / 100;
                 const showLabel = b.depth > 0 && b.depth % 10 === 0 && b.height >= 14;
                 return (
                   <div
                     key={b.depth}
                     className="pointer-events-none absolute inset-x-0 border-t border-white/30"
-                    style={{ top: b.top, height: b.height, background: heatColor(t, 0.42) }}
+                    style={{ top: b.top, height: b.height, background: heatColor(share, 0.42) }}
                   >
                     {showLabel && (
                       <span className="absolute left-2 top-0.5 rounded bg-black/75 px-1.5 py-px text-[11.5px] text-white tabular">
-                        {fmtPct(b.reached, 0)} of visitors got this far
+                        {fmtPct(b.reached, 0)} of {t.visitors} got this far
                       </span>
                     )}
                   </div>
@@ -257,10 +277,10 @@ export function HeatmapView({
         )}
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-muted-foreground">
-        <span>{mode === "scroll" ? "Fewer visitors" : "Less activity"}</span>
+        <span>{mode === "scroll" ? `Fewer ${t.visitors}` : "Less activity"}</span>
         <span className="h-2 w-24 rounded-full sm:w-32" style={{ background: HEAT_GRADIENT_CSS }} />
-        <span>{mode === "scroll" ? "More visitors" : "More activity"}</span>
-        <span className="ml-auto hidden tabular sm:inline" title="Page size the heatmap is drawn at">
+        <span>{mode === "scroll" ? `More ${t.visitors}` : "More activity"}</span>
+        <span className="ml-auto hidden tabular sm:inline" title={`Size of the ${t.page} the heatmap is drawn on`}>
           {docW} px wide
         </span>
       </div>
