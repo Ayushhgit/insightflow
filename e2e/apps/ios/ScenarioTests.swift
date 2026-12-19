@@ -90,8 +90,12 @@ final class ScenarioTests: XCTestCase {
             // Web views turn one gesture of four taps into fewer clicks; pairs of taps arrive one by one.
             for _ in 0..<(times / 2) { element.tap(withNumberOfTaps: 2, numberOfTouches: 1) }
             if times % 2 == 1 { element.tap() }
+        } else if times > 1 && environment["TAPS"] == "one-by-one" {
+            // React Native merges taps that come faster than a finger can, as one gesture of several taps does.
+            let point = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            for _ in 0..<times { point.tap() }
         } else if times > 1 {
-            // Native screens see every tap of one gesture, and a double tap as a single press.
+            // Flutter sees every tap of one gesture.
             element.tap(withNumberOfTaps: times, numberOfTouches: 1)
         } else if element.isHittable {
             element.tap()
