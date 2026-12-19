@@ -47,7 +47,10 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -382,6 +385,31 @@ class DeviceTest {
         assertEquals("#buy", buy.getString("selector"))
         assertEquals("Text \"More\"", tap("More").getString("selector"))
         assertFalse("labels of marked nodes stay on the device", tap("Account").has("text"))
+    }
+
+    /** While somebody types, the view that Compose draws in calls itself a text editor. Only the field is one. */
+    @Test
+    fun typingInComposeCoversTheFieldOnly() {
+        Phone.open<ComposeActivity> { stage ->
+            stage.setContent {
+                val typing = remember { mutableStateOf(false) }
+                Column(Modifier.fillMaxSize().background(ComposeColor.White).safeDrawingPadding()) {
+                    BasicText("Total", Modifier.fillMaxWidth().background(plain).padding(if (typing.value) 60.dp else 20.dp))
+                    BasicTextField(
+                        CARD,
+                        {},
+                        Modifier.onFocusChanged { typing.value = it.isFocused },
+                        decorationBox = { Box(Modifier.background(secret).padding(20.dp)) { it() } },
+                    )
+                }
+            }
+        }
+        val before = awaitPicture("/Compose").share(PLAIN)
+        Phone.tap(CARD)
+        waitFor("a picture that shows more than the field, which now has the cursor") {
+            InsightFlow.flush()
+            pictures("/Compose").lastOrNull { it.share(PLAIN) > before * 1.5f }
+        }
     }
 
     @Test

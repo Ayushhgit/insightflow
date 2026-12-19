@@ -63,16 +63,22 @@ final class Covers {
       visitText((TextView) view);
     } else if (view instanceof WebView) {
       if (webViews) cover(view, solid);
+    } else if (Compose.draws(view)) {
+      // Before the next question: while somebody types in one of its fields, the whole view says that it is a text editor.
+      Compose.cover(view, this);
+      visitChildren(view);
     } else if (view instanceof TextureView || view instanceof SurfaceView || view.onCheckIsTextEditor()) {
       // Camera, video and maps, which a copy of the window sometimes has and sometimes hasn't; editors that draw themselves.
       cover(view, solid);
     } else {
-      if (Compose.draws(view)) Compose.cover(view, this);
-      if (view instanceof ViewGroup) {
-        ViewGroup group = (ViewGroup) view;
-        for (int i = 0; i < group.getChildCount(); i++) visit(group.getChildAt(i));
-      }
+      visitChildren(view);
     }
+  }
+
+  private void visitChildren(View view) {
+    if (!(view instanceof ViewGroup)) return;
+    ViewGroup group = (ViewGroup) view;
+    for (int i = 0; i < group.getChildCount(); i++) visit(group.getChildAt(i));
   }
 
   private void visitText(TextView view) {
