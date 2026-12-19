@@ -201,3 +201,7 @@ The example app is in [examples/android](../../examples/android), the protocol i
 ./gradlew :insightflow-android:testDebugUnitTest
 ./gradlew :insightflow-android:publishReleasePublicationToServerRepository   # writes app/public/maven
 ```
+
+CI publishes as well and compares the result with `app/public/maven`, so that servers never host an older library than the
+sources. After a change to the library, commit the folder from the artifact `library` of that run: there the same sources
+always give the same files, on another machine they may not.
