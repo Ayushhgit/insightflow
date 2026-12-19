@@ -32,6 +32,15 @@ jobs:
           ./gradlew :insightflow-android:publishReleasePublicationToServerRepository
           ls -l ../../app/public/maven/io/github/ayushhgit/insightflow-android/*/
         working-directory: sdks/android
+      - name: Check that app/public/maven holds this library
+        run: |
+          # The time of publishing is in maven-metadata.xml; everything else is the same for the same sources.
+          changed=$(git status --porcelain -- app/public/maven ':(exclude)*maven-metadata.xml*')
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            echo "::error::app/public/maven is not what these sources build. Commit the one from this run's artifact \"library\"."
+            exit 1
+          fi
       - name: Build an app that gets the library from the server
         run: |
           ./gradlew -p consumer assembleRelease -Pmaven=http://127.0.0.1:5190/maven
