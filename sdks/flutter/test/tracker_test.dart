@@ -246,12 +246,16 @@ void main() {
 
   test('a failed launch of which nothing may be told leaves no visit', () {
     final unwanted = visit(const InsightFlowOptions(captureErrors: false))
-      ..tracker.failedLaunch(_start, const [AppError({'message': 'no theme'}, _start)]);
+      ..tracker.failedLaunch(_start, const [
+        AppError({'message': 'no theme'}, _start)
+      ]);
     expect(unwanted.events, isEmpty);
     expect(unwanted.sessions, isEmpty);
 
     final own = visit(const InsightFlowOptions(captureErrors: false))
-      ..tracker.failedLaunch(_start, const [AppError({'message': 'handled'}, _start, isCall: true)]);
+      ..tracker.failedLaunch(_start, const [
+        AppError({'message': 'handled'}, _start, isCall: true)
+      ]);
     expect(own.names, [r'$app_open', r'$exception'], reason: 'the app asked for this one');
   });
 
