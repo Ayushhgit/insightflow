@@ -148,8 +148,9 @@ test("typed text and masked content never leave the device", async () => {
   const everything = JSON.stringify([rec, log, replay]);
   expect(everything).not.toContain("SECRET123");
   expect(everything).not.toContain("4921 8830");
-  // Four digits turn up in base64 pictures by chance, so the short check reads everything but the pictures.
-  expect(everything.replace(/data:image\/[a-z]+;base64,[^"]+/g, "")).not.toContain("4921");
+  // Four digits turn up in base64 pictures and inside timestamps by chance: the short check reads everything but the
+  // pictures, and looks for the digits standing on their own.
+  expect(everything.replace(/data:image\/[a-z]+;base64,[^"]+/g, "")).not.toMatch(/(?<![0-9A-Za-z+/])4921(?![0-9])/);
 });
 
 test("pictures of every screen, for heatmaps and replay", async () => {

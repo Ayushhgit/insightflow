@@ -15,8 +15,7 @@ There is no server, queue or analytics database to operate. How that works: [doc
 | Websites | [script tag or `@insightflow/tracker`](docs/sdk-installation.md) | any framework |
 | React Native | [`@insightflow/react-native`](sdks/react-native) | 0.70 and later, with or without Expo; no native code |
 | Flutter | [`insightflow`](sdks/flutter) | Android, iOS, web, Windows, macOS, Linux |
-| Android | [`insightflow-android`](sdks/android) | Kotlin or Java, Compose or Views |
-| iOS | [`InsightFlow`](sdks/ios) | SwiftUI or UIKit |
+| Native Android and iOS | coming soon | until then, [the protocol](docs/app-protocol.md) |
 | Electron, Tauri, Capacitor, Ionic, Cordova, WebViews | [`@insightflow/tracker`](docs/sdk-installation.md#apps-built-with-web-technology) | in the page your app shows |
 | Anything else | [one HTTP request](docs/app-protocol.md) | [a small client to copy](examples/any-language/insightflow.mjs) |
 

@@ -36,7 +36,7 @@ export interface Framework {
 const exampleId = (p: InstallInput) => p.appId || "com.example.app";
 const hide = (how: string) => `What people type is hidden by default. To hide anything else, ${how}.`;
 
-export const FRAMEWORKS: Framework[] = [
+const ALL: Framework[] = [
   {
     id: "react-native",
     label: "React Native",
@@ -271,3 +271,8 @@ export const FRAMEWORKS: Framework[] = [
     ],
   },
 ];
+
+/** The native Android and iOS SDKs are still being finished; until then such apps use the protocol ("other"). */
+const NOT_YET = new Set<Framework["id"]>(["android", "ios"]);
+
+export const FRAMEWORKS: Framework[] = ALL.filter((f) => !NOT_YET.has(f.id));
