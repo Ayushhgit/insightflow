@@ -23,7 +23,8 @@ export function loadState() {
 export class HttpSource implements Source {
   constructor(
     readonly projectId: string,
-    private token: string,
+    /** Replaceable: a token outlives neither a long build nor a slow device. */
+    public token: string,
   ) {}
 
   now() {

@@ -1,5 +1,6 @@
 /** Device facts in words, for the visit page, the breakdowns and their filters. */
 import type { SessionRecord, VisitorDevice } from "../../shared/model";
+import { appleModelName } from "./appleModels";
 
 const major = (v: string | undefined) => Number((v ?? "").split(".")[0]) || 0;
 
@@ -23,7 +24,9 @@ export function osLabel(os: string | null, d: VisitorDevice | null | undefined, 
     case "Android":
       return `Android ${own ? own.replace(/\.0(\.0)?$/, "") : (ua ?? "")}`.trim();
     case "iOS":
-      return `iOS ${own ?? ua ?? ""}`.trim();
+      if (own) return `iOS ${own}`;
+      // Since iOS 26, WebKit says 18.6 or 18.7 whatever the real version (Safari's own version is read on the server).
+      return ua ? `iOS ${ua}${/^18\.[67](\.|$)/.test(ua) ? " or later" : ""}` : "iOS";
     default:
       return own ? `${os} ${own}` : os;
   }
@@ -31,7 +34,7 @@ export function osLabel(os: string | null, d: VisitorDevice | null | undefined, 
 
 /** "Samsung SM-S918B", "Google Pixel 8", "iPhone 15 Pro". Empty when the browser does not tell. */
 export function modelLabel(d: VisitorDevice | null | undefined): string {
-  const model = d?.mdl ?? "";
+  const model = appleModelName(d?.mdl ?? "") ?? d?.mdl ?? "";
   const maker = d?.mf ?? "";
   if (!model) return "";
   if (!maker || maker === "Apple" || model.toLowerCase().startsWith(maker.toLowerCase())) return model;

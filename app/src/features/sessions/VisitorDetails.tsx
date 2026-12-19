@@ -28,7 +28,11 @@ function Group({ title, rows }: { title: string; rows: Row[] }) {
 }
 
 /** "English (India), Hindi" for "en-IN,hi-IN". */
-const languagesLabel = (codes: string | undefined) => (codes ? [...new Set(codes.split(",").map((c) => languageLabel(c.trim())))].join(", ") : null);
+/** "C" and "POSIX" are a system's lack of a language setting, not a language. */
+const languagesLabel = (codes: string | undefined) => {
+  const real = (codes ?? "").split(",").map((c) => c.trim()).filter((c) => c && !/^(c|posix)([._@].*)?$/i.test(c));
+  return real.length ? [...new Set(real.map(languageLabel))].join(", ") : null;
+};
 
 /** Everything known about one visit: what happened, where it came from, and the device it was on. */
 export function VisitorDetails({ s, sessionId, t }: { s: Session; sessionId: string; t: Terms }) {
@@ -120,7 +124,7 @@ export function VisitorDetails({ s, sessionId, t }: { s: Session; sessionId: str
             ["Device", deviceLabel(s.device_type, d)],
             ["Operating system", `${osLabel(s.os, d, !!app)}${d?.api ? ` (API level ${d.api})` : ""}`],
             // In an app the browser field holds the app's version; only web apps run in one.
-            ["Browser", app ? (d?.bv ?? null) : browserLabel(s.browser, d)],
+            [app ? "Web view" : "Browser", app ? (d?.bv ?? null) : browserLabel(s.browser, d)],
             ["Screen", d?.sc ? `${d.sc.replace("x", " × ")}${d.dpr ? ` at ${d.dpr}x` : ""}` : null],
             [app ? "App window" : "Browser window", d?.vp && !(app && d.vp === d.sc) ? d.vp.replace("x", " × ") : null],
             ["Touch screen", d?.tp !== undefined ? (d.tp > 0 ? `Yes (${d.tp} touch points)` : "No") : null],

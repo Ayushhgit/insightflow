@@ -125,7 +125,7 @@ export function fmtBucket(v: string, interval: "hour" | "day" | string = "day"):
   if (t === null) return String(v);
   const d = new Date(t);
   if (interval === "hour" || (typeof v === "string" && v.length > 10 && !v.endsWith("T00:00:00"))) {
-    return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" }).format(d);
+    return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(d);
   }
   return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" }).format(d);
 }

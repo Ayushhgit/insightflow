@@ -57,7 +57,8 @@ export default function HeatmapsPage() {
   const filteredPages = pages.filter((p) => t.pageName(p.path).toLowerCase().includes(search.toLowerCase()));
   // Native apps report taps. Scrolling and cursor movement exist on websites and in apps built with web technology.
   const tapsOnly = isApp && !pages.some((p) => p.scrolls);
-  const mode: HeatmapMode = tapsOnly ? "clicks" : ((["clicks", "scroll", "movement"] as const).find((m) => m === params.get("type")) ?? "clicks");
+  const modes: HeatmapMode[] = tapsOnly ? ["clicks"] : device === "mobile" ? ["clicks", "scroll"] : ["clicks", "scroll", "movement"]; // a phone has no cursor
+  const mode = modes.find((m) => m === params.get("type")) ?? "clicks";
 
   const enabled = !!path && deviceKnown;
   const snapshotQ = useScopedQuery(
@@ -119,10 +120,12 @@ export default function HeatmapsPage() {
               <TabsTrigger value="scroll">
                 <Rows3 /> Scroll<span className="hidden sm:inline"> depth</span>
               </TabsTrigger>
-              <TabsTrigger value="movement">
-                <Move /> <span className="hidden sm:inline">Cursor movement</span>
-                <span className="sm:hidden">Movement</span>
-              </TabsTrigger>
+              {modes.includes("movement") && (
+                <TabsTrigger value="movement">
+                  <Move /> <span className="hidden sm:inline">Cursor movement</span>
+                  <span className="sm:hidden">Movement</span>
+                </TabsTrigger>
+              )}
             </TabsList>
           </Tabs>
         )}

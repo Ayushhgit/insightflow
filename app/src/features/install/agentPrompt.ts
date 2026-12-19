@@ -69,7 +69,7 @@ function section(f: Framework, p: InstallInput): string {
     const code = (s.code ?? []).map((c) => `      ${c.label}:\n${indent(c.code, "        ")}`);
     return [head, ...code].join("\n");
   });
-  return [`   ## ${f.name} (${f.signs})`, `   Guide: ${f.guide}`, ...steps, `   To hide something private: ${f.mask}.`].join("\n");
+  return [`   ## ${f.name} (${f.signs})`, `   Guide: ${f.guide}`, ...steps, `   Privacy: ${f.privacy}`].join("\n");
 }
 
 export interface AppAgentPromptInput extends InstallInput {

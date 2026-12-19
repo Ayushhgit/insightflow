@@ -3,7 +3,7 @@ import type { AppOptions } from "./page";
 export type Props = Record<string, unknown>;
 
 export interface InsightFlowOptions {
-  /** Project public key (from Settings → Tracking). */
+  /** Project public key (from Settings → Site or Settings → App). */
   projectId: string;
   /** API origin, e.g. https://api.example.com. Defaults to the origin the script was loaded from. */
   apiHost?: string;

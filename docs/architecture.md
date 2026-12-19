@@ -1,6 +1,7 @@
 # InsightFlow architecture (Cloudflare edition)
 
-InsightFlow runs entirely on Cloudflare's free plan: one Worker, two Durable Object classes and one D1 database.
+InsightFlow tracks websites and apps. It runs entirely on Cloudflare's free plan: one Worker, two Durable Object classes and one
+D1 database.
 There is no server to keep running, no queue and no analytics database cluster. This document explains how, and
 why it is built this way. The previous server-based design is kept in
 [architecture-v1-server.md](architecture-v1-server.md) for reference.
@@ -32,11 +33,12 @@ The design follows from two rules:
 ## Components
 
 ```
- Visitor's browser                          Cloudflare (one Worker: insightflow)
+ Visitor's browser or app                   Cloudflare (one Worker: insightflow)
 ┌─────────────────────┐  POST /i            ┌──────────────────────────────────────────────────────────┐
-│ tracker.js (static) │ ─────────────────▶  │ Worker: validate key → enrich (UA, channel, country)     │
-│ recorder.js (static)│  events + replay    │   → ProjectDO(project).ingest()                          │
-└─────────────────────┘  in one body        │                                                          │
+│ tracker.js,         │ ─────────────────▶  │ Worker: validate key → enrich (UA, channel, country)     │
+│ recorder.js, or     │  events + replay    │   → ProjectDO(project).ingest()                          │
+│ an app SDK          │  in one body        │                                                          │
+└─────────────────────┘                     │                                                          │
                                             │ ProjectDO (one per project)                              │
  Dashboard (React, same Worker's assets)    │   open sessions, heatmap accumulators, replay buffers    │
 ┌─────────────────────┐  /api/*  (JWT)      │   flushes every ≤60 s to ──▶ StoreDO(project, day)       │
@@ -54,7 +56,22 @@ The design follows from two rules:
 | D1 | `app/migrations/` | Users, organizations, memberships, invitations, projects, refresh tokens, event definitions, funnels, dashboards, subscriptions. |
 | Engine | `app/src/engine/` | Pure TypeScript. Turns day files into every report the dashboard shows. Also used by the end-to-end tests. |
 | Dashboard | `app/src/` | React app. `/analytics/*`, `/heatmaps/*` and `/ai/*` calls are answered by the engine in the browser. |
-| Tracker | `sdk/` | Script tag and npm package. Batches events and replay frames into one upload. |
+| Tracker | `sdk/` | Script tag and npm package. Batches events and replay frames into one upload. Also runs in apps built with web technology (Electron, Tauri, Capacitor, Cordova). |
+| App SDKs | `sdks/` | React Native, Flutter, Android and iOS. Each follows the contract in [app-protocol.md](app-protocol.md). |
+
+## Websites and apps
+
+An app is tracked with the machinery that is there for websites: the same upload, sessions, storage and reports. A screen
+view is a `$pageview` whose URL is `app://{bundle id}/{screen name}`, a tap is a `$click`, a crash is an `$exception` with `fatal`.
+What tells an app apart is the `a` object in its uploads (bundle id, version, platform, framework), and a project has a kind, `web`
+or `app`. The kind changes the dashboard's words (screens and taps instead of pages and clicks, `app/src/lib/terms.ts`) and which
+reports it opens with: app versions, start times and crashes instead of referrers and Web Vitals.
+
+Two consequences to know when reading the code:
+
+- In an app's session record, the `br` field holds the app version, so every report by browser is a report by version there.
+- Pictures for heatmaps and replay use the web replay format. React Native sends the screen as positioned elements; Android,
+  iOS and Flutter send a small picture of it as an `<img>` in an otherwise empty document.
 
 ## The session record
 
@@ -74,7 +91,10 @@ Each record also carries the visitor's details, shown on the session page:
 - `dx`, from the tracker: screen and window size, pixel ratio, colour depth, GPU (WebGL renderer), CPU cores,
   memory, touch points, languages, timezone, dark mode, reduced motion, connection type and speed, visit number, and
   in Chromium browsers the client hints (device model, OS version, architecture, full browser version). Browser and
-  OS versions from the user agent are kept as a fallback. The first value seen for each field wins.
+  OS versions from the user agent are kept as a fallback. The first value seen for each field wins. App SDKs add the
+  manufacturer, form factor, font scale, mobile carrier, battery level and whether it is an emulator.
+- `ax`, for apps: bundle id, version, build, platform, framework, SDK version and the store it was installed from. `st` is the
+  time from launch to the first screen, `cr` the number of crashes.
 
 Its exact shape is `SessionRecord` in `app/shared/model.ts`.
 
@@ -98,7 +118,8 @@ Upload body, byte by byte:
 [u32 frame index][u32 length][payload] [u32 index][u32 length][payload] ...      (big-endian; may be empty)
 ```
 
-Events use short keys (`n` name, `u` uuid, `t` time, `s` session, `p` pageview, `url`, `r` referrer, `pr` props...).
+Events use short keys (`n` name, `u` uuid, `t` time, `s` session, `p` pageview, `url`, `r` referrer, `pr` props...). App SDKs
+add `a` (the app) and `d` (the device) to the first line; the web tracker sends `d` as well.
 A frame's payload is a gzip-compressed JSON array of replay events; when the high bit of the index is set it is plain
 JSON (used in the unload beacon, where there is no time to compress). The Worker never decompresses frames: it counts
 them, checks the framing and stores them as they are. The replay event format itself is in
@@ -194,3 +215,4 @@ rules engine answers from the same tools and says so in the answer.
   visitor's browser, so it is not affected.
 - Event counts come from each session's timeline, which keeps the first 500 events of a session (custom events: the
   first 200, with properties). Very long sessions are undercounted past that point.
+- Scroll depth and cursor movement come from the web tracker only. Native app SDKs report screens, taps, time and errors.

@@ -78,7 +78,7 @@ export function Kpi({
     </>
   );
   const cls = cn(
-    "relative block w-full min-w-0 px-5 py-4 text-left",
+    "relative block w-full min-w-0 px-5 py-4 text-left max-sm:px-3.5",
     onSelect && "cursor-pointer transition-colors hover:bg-muted/50",
     selected && "after:absolute after:inset-x-0 after:top-0 after:h-[3px] after:bg-primary",
   );

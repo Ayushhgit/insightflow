@@ -5,6 +5,7 @@
  * "Size guide" four times in frustration, go back, open the cart, type a coupon, check out, sign in, leave the app for
  * a few seconds, come back, hit a bug, then kill the app and open it again.
  */
+import { pbkdf2Sync } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
@@ -42,6 +43,11 @@ const named = (name: string) => log.filter((e) => e.event === name);
 let sessions: SessionRecord[] = [];
 
 test.beforeAll(async () => {
+  // Building an app can take longer than the token from setup.mjs lives: sign in again (same derivation as app/shared/kdf.ts).
+  const password = "pbkdf2-sha256:" + pbkdf2Sync(state.password, `insightflow:v1:${state.email}`, 600_000, 32, "sha256").toString("base64");
+  const signIn = await fetch(`${APP}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: state.email, password }) });
+  if (!signIn.ok) throw new Error(`sign-in → ${signIn.status}`);
+  src.token = ((await signIn.json()) as { access_token: string }).access_token;
   const load = async () => (await src.days(dayOf(state.startedAt), dayOf(Date.now()))).flatMap((d) => d.sessions);
   // The last upload happens when the scenario leaves the app for good, so wait for the second cold start.
   const done = (s: SessionRecord[]) => s.length > 0 && s.reduce((n, x) => n + x.ev.filter((e) => e[1] === "$app_open").length, 0) >= 3;
@@ -63,6 +69,7 @@ test("one person, one visit, across a restart of the app", async () => {
   expect(sessions.map((s) => s.id), "a restart within 30 minutes continues the session").toHaveLength(1);
   expect(rec.nw).toBe(1);
   expect(rec.dx?.vn ?? 1).toBe(1);
+  expect(log[0].event, "opening the app comes before the first screen").toBe("$app_open");
   const opens = named("$app_open").map((e) => e.props?.cold);
   expect(opens.filter((c) => c === true), "two cold starts").toHaveLength(2);
   expect(opens.filter((c) => c === false).length, "one return from the background").toBeGreaterThanOrEqual(1);
@@ -141,7 +148,8 @@ test("typed text and masked content never leave the device", async () => {
   const everything = JSON.stringify([rec, log, replay]);
   expect(everything).not.toContain("SECRET123");
   expect(everything).not.toContain("4921 8830");
-  expect(everything).not.toContain("4921");
+  // Four digits turn up in base64 pictures by chance, so the short check reads everything but the pictures.
+  expect(everything.replace(/data:image\/[a-z]+;base64,[^"]+/g, "")).not.toContain("4921");
 });
 
 test("pictures of every screen, for heatmaps and replay", async () => {
@@ -187,18 +195,21 @@ test("the dashboard shows it", async ({ browser }) => {
   await page.click("button[type=submit]");
   await page.waitForURL((u) => !u.pathname.startsWith("/login"));
   const q = `project=${state.projectId}&range=today`;
-  const shot = async (url: string, name: string, settle = 2500) => {
+  /** Opens a page, checks that it speaks of an app, and takes its picture. */
+  const shot = async (url: string, name: string, settle = 2500, says: string[] = []) => {
     await page.goto(url);
     await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {}); // a dev server may still be reloading
     await page.waitForTimeout(settle);
     await expect(page.locator('[role="alert"]')).toHaveCount(0);
+    for (const text of says) await expect(page.getByText(text, { exact: true }).first(), `${name}: "${text}"`).toBeVisible();
+    await expect(page.getByText(/page ?views?\b|visitors?\b/i), `${name} speaks of websites`).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}${FRAMEWORK}-dashboard-${name}.png`, fullPage: true });
   };
-  await shot(`/overview?${q}`, "overview");
-  await shot(`/sessions/${rec.id}?${q}`, "session", 5000);
+  await shot(`/overview?${q}`, "overview", 2500, ["Screen views", "App versions", "Crash-free sessions"]);
+  await shot(`/sessions/${rec.id}?${q}`, "session", 5000, ["Opened the app"]);
   await shot(`/heatmaps?${q}&device=${rec.dv}&path=${encodeURIComponent(PRODUCT)}`, "heatmap", 4000);
   await shot(`/traffic?${q}`, "audience");
-  await shot(`/performance?${q}`, "performance");
+  await shot(`/performance?${q}`, "performance", 2500, ["Crash-free sessions", "By app version"]);
   expect(errors).toEqual([]);
   await ctx.close();
 });

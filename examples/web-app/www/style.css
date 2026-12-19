@@ -34,6 +34,8 @@ input {
   font: inherit;
 }
 button {
+  /* Quick taps are taps, not a zoom. */
+  touch-action: manipulation;
   min-height: 50px;
   border: 1px solid var(--green);
   border-radius: 12px;

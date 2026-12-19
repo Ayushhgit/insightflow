@@ -44,8 +44,8 @@ export function TimeseriesChart({
 
   const common = {
     data,
-    // Room for half of the last date, which is centered under the last point.
-    margin: { top: 8, right: 22, left: 0, bottom: 0 },
+    // Room for half of the last label, which is centered under the last point. "12:00 PM" is longer than "Dec 17".
+    margin: { top: 8, right: interval === "hour" ? 32 : 22, left: 0, bottom: 0 },
   };
   const axes = (
     <>

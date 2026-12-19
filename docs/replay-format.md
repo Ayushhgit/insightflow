@@ -1,7 +1,8 @@
 # InsightFlow replay format (v1)
 
 Source of truth: `sdk/src/replay/types.ts`. Recorder: `sdk/src/replay/record.ts`. Player: `sdk/src/replay/player.ts`
-(the dashboard imports it via the `@insightflow/replay` alias).
+(the dashboard imports it via the `@insightflow/replay` alias). App SDKs write the same format, with pictures or simple
+elements instead of a web page: see [Pictures and replay](app-protocol.md#pictures-and-replay).
 
 A recording is a list of events `{ "type": int, "timestamp": epoch_ms, "data": {...} }`. The recorder cuts it into
 numbered frames (`sdk/src/replay/frames.ts`), each a gzip-compressed JSON array of events, and the tracker appends

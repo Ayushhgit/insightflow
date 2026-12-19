@@ -94,3 +94,56 @@ jobs:
           path: |
             e2e/test-results/
             ${{ runner.temp }}/server.log
+
+  ios:
+    name: iPhone, ${{ matrix.app.name }}
+    needs: unit
+    runs-on: macos-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          - { name: React Navigation, id: bare, kind: bare, screens: "Home,Product,Cart" }
+          - { name: Expo Router, id: expo, kind: expo, screens: "/,/product/[id],/cart" }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start an iPhone simulator # the first start takes minutes, so it starts while the app builds
+        run: echo "SIMULATOR=$(bash e2e/apps/ios/boot-simulator.sh)" | tee -a "$GITHUB_ENV"
+      - uses: ./.github/actions/server
+      - name: Build the SDK and create the app
+        run: |
+          npm ci --prefix sdks/react-native --no-audit --no-fund
+          (cd sdks/react-native && npm run build)
+          node examples/react-native/create.mjs ${{ matrix.app.kind }} "$RUNNER_TEMP/CornerShop" --platform ios
+      - name: Native project (Expo)
+        if: matrix.app.kind == 'expo'
+        run: npx expo prebuild --platform ios
+        working-directory: ${{ runner.temp }}/CornerShop
+      - name: Build the release app
+        working-directory: ${{ runner.temp }}/CornerShop/ios
+        run: |
+          set -o pipefail
+          xcodebuild build -workspace CornerShop.xcworkspace -scheme CornerShop -configuration Release -sdk iphonesimulator \
+            -destination "id=$SIMULATOR" -derivedDataPath "$RUNNER_TEMP/derived" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO 2>&1 |
+            tee "$RUNNER_TEMP/build.log" | grep -E "error:|\*\* BUILD"
+      - name: Play the scenario
+        run: bash e2e/apps/ci-ios.sh "$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator/CornerShop.app" react-native-ios-${{ matrix.app.id }}
+      - name: Check what arrived
+        run: |
+          npx playwright install chromium
+          npx playwright test -c playwright.apps.config.ts
+        working-directory: e2e
+        env:
+          IF_PLATFORM: ios
+          IF_FRAMEWORK: react-native
+          IF_PICTURES: elements
+          IF_SCREENS: ${{ matrix.app.screens }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: react-native-ios-${{ matrix.app.id }}
+          path: |
+            e2e/test-results/
+            ${{ runner.temp }}/server.log
+            ${{ runner.temp }}/build.log

@@ -107,3 +107,40 @@ jobs:
           path: |
             e2e/test-results/
             ${{ runner.temp }}/server.log
+
+  capacitor-ios:
+    name: Capacitor on iPhone
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start an iPhone simulator # the first start takes minutes, so it starts while the app builds
+        run: echo "SIMULATOR=$(bash e2e/apps/ios/boot-simulator.sh)" | tee -a "$GITHUB_ENV"
+      - uses: ./.github/actions/server
+      - name: Create and build the app
+        run: |
+          node examples/web-app/create.mjs capacitor "$RUNNER_TEMP/CornerShop" --platform ios
+          cd "$RUNNER_TEMP/CornerShop/ios/App"
+          # Swift packages in newer Capacitor versions, CocoaPods in older ones
+          if [ -d App.xcworkspace ]; then project=(-workspace App.xcworkspace); else project=(-project App.xcodeproj); fi
+          set -o pipefail
+          xcodebuild build "${project[@]}" -scheme App -configuration Debug -sdk iphonesimulator -destination "id=$SIMULATOR" \
+            -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/build.log" | grep -E "error:|\*\* BUILD"
+      - name: Play the scenario
+        run: bash e2e/apps/ci-ios.sh "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/App.app" capacitor-ios
+      - name: Check what arrived
+        run: |
+          npx playwright install chromium
+          npx playwright test -c playwright.apps.config.ts
+        working-directory: e2e
+        env:
+          IF_PLATFORM: ios
+          IF_FRAMEWORK: capacitor
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: capacitor-ios
+          path: |
+            e2e/test-results/
+            ${{ runner.temp }}/server.log
+            ${{ runner.temp }}/build.log
