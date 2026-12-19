@@ -1,5 +1,6 @@
 package dev.insightflow.devicetests
 
+import android.Manifest
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,7 @@ import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.net.Uri
 import android.os.Build
+import android.os.Process
 import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
@@ -47,8 +49,10 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.fragment.app.Fragment
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.dialog
@@ -63,6 +67,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
@@ -356,12 +361,13 @@ class DeviceTest {
         Phone.open<ComposeActivity> { stage ->
             stage.setContent {
                 Column(Modifier.fillMaxSize().background(ComposeColor.White).safeDrawingPadding()) {
-                    BasicText("Buy", Modifier.testTag("buy").background(plain).clickable {}.padding(20.dp))
+                    BasicText("Buy", Modifier.testTag("buy").fillMaxWidth().background(plain).clickable {}.padding(20.dp))
                     BasicText("More", Modifier.clickable {}.padding(20.dp))
                     BasicTextField(CARD, {}, decorationBox = { Box(Modifier.background(secret)) { it() } })
                     BasicText("Balance", Modifier.testTag("if-mask-balance").background(secret).padding(20.dp))
                     // What can be tapped is smaller than what is marked.
                     BasicText("Account", Modifier.testTag("if-mask").background(secret).padding(20.dp).clickable {})
+                    BasicText("Cleared", Modifier.testTag("if-mask").clearAndSetSemantics {}.background(secret).padding(20.dp))
                     Box(Modifier.testTag("if-block")) {
                         BasicText("Sticks out", Modifier.offset(y = 30.dp).background(secret))
                     }
@@ -397,15 +403,45 @@ class DeviceTest {
 
     @Test
     fun fragmentsAreScreens() {
-        val stage = Phone.open<FragmentsActivity> { stage ->
-            stage.supportFragmentManager.beginTransaction().replace(android.R.id.content, ProfileFragment()).commitNow()
-        }
+        val stage = Phone.open<FragmentsActivity> { show(it, ProfileFragment()) }
         awaitScreen("/Profile")
-        Phone.onMain {
-            stage.supportFragmentManager.beginTransaction().replace(android.R.id.content, SettingsFragment()).commit()
-        }
+        Phone.onMain { show(stage, SettingsFragment()) }
         awaitScreen("/Settings")
         assertEquals(listOf("/Profile", "/Settings"), screens())
+    }
+
+    private fun show(stage: Stage, fragment: Fragment) =
+        stage.supportFragmentManager.beginTransaction().replace(android.R.id.content, fragment).commitNow()
+
+    @Test
+    fun leavingAndComingBackIsNotANewScreen() {
+        Phone.open<FragmentsActivity> { show(it, ProfileFragment()) }
+        awaitScreen("/Profile")
+        Phone.home()
+        waitFor("the app to be left") { events("\$app_background").firstOrNull() }
+        val back = Intent(Phone.app, FragmentsActivity::class.java)
+        Phone.app.startActivity(back.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        waitFor("the app to be back") {
+            InsightFlow.flush()
+            events("\$app_open").getOrNull(1)
+        }
+        SystemClock.sleep(2000)
+        InsightFlow.flush()
+        assertEquals(listOf("/Profile"), screens())
+    }
+
+    @Test
+    fun aScreenBehindAPermissionDialogHasItsName() {
+        assumeTrue("permissions are granted at installation", Build.VERSION.SDK_INT >= 23)
+        Phone.open<FragmentsActivity> { stage ->
+            show(stage, ProfileFragment())
+            stage.requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
+        }
+        awaitScreen("/Profile")
+        Phone.tap(Regex("(?i)deny|don.t allow"))
+        SystemClock.sleep(2000)
+        InsightFlow.flush()
+        assertEquals(listOf("/Profile"), screens())
     }
 
     @Test
@@ -422,9 +458,9 @@ class DeviceTest {
             }
         }
         awaitScreen("/home")
-        Phone.tap("Open user")
+        tap("Open user")
         awaitScreen("/user/[id]")
-        Phone.tap("Open help")
+        tap("Open help")
         assertEquals("Help", tap("Help").getString("text"))
         assertEquals("a dialog is not a screen", listOf("/home", "/user/[id]"), screens())
     }
@@ -457,6 +493,52 @@ class DeviceTest {
         InsightFlow.flush()
         assertEquals(listOf("/Form"), screens())
         assertTrue("the app was in front all the time", events("\$app_background").isEmpty())
+    }
+
+    // ------------------------------------------------------------------ crashes at launch
+
+    /** Opens the activity that has a process of its own. The process ends right away if it is to crash. */
+    private fun launch(crash: Boolean, ask: Boolean = false) {
+        val marker = File(Phone.app.filesDir, "launched").apply { delete() }
+        val plan = JSONObject().put("server", server.address).put("crash", crash).put("ask", ask)
+        File(Phone.app.filesDir, "launch.json").writeText(plan.toString())
+        Phone.app.startActivity(Intent(Phone.app, LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        waitFor("the other process to begin") { true.takeIf { marker.exists() } }
+        if (!crash) return
+        waitFor("the other process to crash") { true.takeIf { Phone.process(":launch") == null } }
+        Phone.closeErrors()
+    }
+
+    private fun storage(process: String) = File(Phone.app.noBackupFilesDir, "insightflow$process")
+
+    @Test
+    fun aCrashAtLaunchIsReportedByTheNextLaunch() {
+        File(storage(""), "state").delete() // so that the first launch doesn't know the project's settings yet
+        fun crashes() = server.events.filter { "Broken at launch" in it.toString() }
+        launch(crash = true)
+        launch(crash = true)
+        waitFor("the report of the first crash, although the app crashes every time") { crashes().firstOrNull() }
+        launch(crash = false)
+        fun visit() = server.events.filter { it.getString("s") == crashes()[0].getString("s") }.sortedBy { it.getLong("t") }
+        // The activity closes itself. After that its process has nothing more to say, and must not say it in another test.
+        waitFor("the app to be left again") { visit().firstOrNull { it.getString("n") == "\$app_background" } }
+        Phone.process(":launch")?.let { Process.killProcess(it.pid) }
+        val crash = listOf("\$app_open", "\$exception")
+        assertEquals(crash + crash + listOf("\$app_open", "\$pageview"), visit().take(6).map { it.getString("n") })
+        for (event in visit().take(5)) {
+            val props = event.getJSONObject("pr")
+            assertTrue("$event", props.getBoolean(if (event.getString("n") == "\$app_open") "cold" else "fatal"))
+        }
+    }
+
+    @Test
+    fun withoutConsentACrashLeavesNothingOnTheDevice() {
+        val folder = storage("-${Phone.app.packageName}-launch")
+        folder.deleteRecursively()
+        launch(crash = true, ask = true)
+        val kept = folder.walk().filter { it.isFile }.toList()
+        assertEquals("only the project's settings may be kept", emptyList<String>(), kept.map { it.name } - "state")
+        for (file in kept) assertFalse(file.readText(), Regex("\"(visitor|session|user)\"").containsMatchIn(file.readText()))
     }
 
     // ------------------------------------------------------------------ the rest of the app

@@ -258,28 +258,63 @@ public class TrackerTest {
   }
 
   @Test
-  public void aScreenNamedBeforeTheAppIsInFrontWaits() {
+  public void theOpeningIsNeverDatedAfterTheFirstScreen() {
     tracker.screen(at(0), "Home", null);
-    assertEquals(0, sent.size());
+    assertEquals("named before the app is in front", 0, sent.size());
     tracker.open(at(50), true, 0, Arrival.NONE);
     assertEquals(Arrays.asList("$app_open", "$pageview"), names());
+    assertEquals(at(50).wall, last("$app_open").optLong("t"));
+    assertTrue(last("$app_open").optLong("t") <= last("$pageview").optLong("t"));
+    assertTrue(last("$app_open").optString("s").startsWith(Long.toString(at(50).wall, 36) + "-"));
   }
 
   @Test
   public void aCrashBelongsToTheScreenItHappenedOn() {
     openWith("Cart");
-    tracker.lastWords(at(1010));
+    tracker.lastWords(at(1010), at(-400));
     Event crash = tracker.crash(at(1010), Json.of("message", "boom"));
     assertEquals(sent.get(0).session, crash.session);
     assertEquals("app://com.example.shop/Cart", json(crash).optString("url"));
     assertEquals(1000, engaged());
   }
 
+  /** The app crashes right after its process was made, and is opened again after this time. */
+  private void crashAtLaunch(long openedAgain) {
+    tracker.track(at(90), "config_loaded", null);
+    tracker.lastWords(at(100), at(0));
+    sent.add(tracker.crash(at(100), Json.of("message", "boom", "fatal", true)));
+    state.save();
+    launch(openedAgain);
+    tracker.open(at(openedAgain), true, 300, Arrival.NONE);
+    tracker.screen(at(openedAgain + 5), "Home", null);
+    assertEquals(Arrays.asList("$app_open", "config_loaded", "$exception", "$app_open", "$pageview"), names());
+  }
+
   @Test
-  public void aCrashBeforeTheFirstScreenIsReportedToo() {
-    tracker.lastWords(at(100));
+  public void aCrashAtLaunchIsPartOfTheVisitThatFollowsSoon() {
+    crashAtLaunch(10 * MINUTE);
+    assertEquals(1, sessions());
+    assertEquals(true, json(sent.get(0)).optJSONObject("pr").opt("cold"));
+    assertEquals("the opening comes first", at(0).wall, sent.get(0).time);
+    assertEquals("with its own time", at(90).wall, sent.get(1).time);
+    assertEquals("with its own time", at(100).wall, last("$exception").optLong("t"));
+  }
+
+  @Test
+  public void orAVisitOfItsOwn() {
+    crashAtLaunch(31 * MINUTE);
+    assertEquals(2, sessions());
+    assertEquals(sent.get(0).session, sent.get(2).session);
+    assertNotEquals(sent.get(2).session, sent.get(3).session);
+  }
+
+  @Test
+  public void aCrashInTheBackgroundLongAfterTheStartIsOneVisitToo() {
+    tracker.lastWords(at(120 * MINUTE), at(0));
+    Event crash = tracker.crash(at(120 * MINUTE), new JSONObject());
     assertEquals(Collections.singletonList("$app_open"), names());
-    assertEquals(sent.get(0).session, tracker.crash(at(100), new JSONObject()).session);
+    assertEquals(sent.get(0).session, crash.session);
+    assertEquals(crash.time, sent.get(0).time);
   }
 
   private static Tap tap(String label) {

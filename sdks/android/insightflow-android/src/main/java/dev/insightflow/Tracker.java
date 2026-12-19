@@ -16,6 +16,8 @@ final class Tracker {
   }
 
   private static final int MAX_HELD = 100;
+  /** A crash within this time after the process was made is a crash of the app's start. */
+  private static final long LAUNCH_MS = 60_000;
 
   private static final class Screen {
     final String id = Ids.hex(20);
@@ -136,9 +138,16 @@ final class Tracker {
     add("$engagement", at, Json.of("engaged_ms", fresh));
   }
 
-  /** The process is about to die: whatever was waiting for something goes out as it is. */
-  void lastWords(Moment at) {
-    if (!openedBefore) open(at, true, 0, Arrival.NONE); // it crashed before it could show anything
+  /**
+   * The process is about to die: whatever was waiting for something goes out as it is.
+   *
+   * @param launched when the process was made
+   */
+  void lastWords(Moment at, Moment launched) {
+    if (!openedBefore) { // it has not shown anything
+      boolean starting = at.mono - launched.mono < LAUNCH_MS;
+      open(starting ? launched : at, true, 0, Arrival.NONE);
+    }
     endRage();
     release(null);
     engage(at);

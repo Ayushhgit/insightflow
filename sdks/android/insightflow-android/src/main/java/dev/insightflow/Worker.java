@@ -8,10 +8,10 @@ import java.util.concurrent.TimeUnit;
 
 /** The SDK's own thread. Everything that touches the disk or the session happens here, in order, at low priority. */
 final class Worker {
+  private final HandlerThread thread = new HandlerThread("InsightFlow", Process.THREAD_PRIORITY_BACKGROUND);
   private final Handler handler;
 
   Worker() {
-    HandlerThread thread = new HandlerThread("InsightFlow", Process.THREAD_PRIORITY_BACKGROUND);
     thread.start();
     handler = new Handler(thread.getLooper());
   }
@@ -31,7 +31,7 @@ final class Worker {
   /** Runs the job after everything that is queued, and waits for it, but not longer than this. */
   void finish(Runnable job, long ms) {
     final Runnable last = guarded(job);
-    if (Thread.currentThread() == handler.getLooper().getThread()) {
+    if (Thread.currentThread() == thread) {
       last.run();
       return;
     }
@@ -40,6 +40,15 @@ final class Worker {
       last.run();
       done.countDown();
     });
+    try {
+      Process.setThreadPriority(thread.getThreadId(), Process.THREAD_PRIORITY_DEFAULT); // somebody is waiting
+    } catch (RuntimeException e) {
+      // Then it takes a little longer.
+    }
+    await(done, ms);
+  }
+
+  static void await(CountDownLatch done, long ms) {
     try {
       done.await(ms, TimeUnit.MILLISECONDS);
     } catch (InterruptedException e) {

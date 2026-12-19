@@ -3,6 +3,7 @@ package dev.insightflow;
 import android.annotation.SuppressLint;
 import android.os.Build;
 import android.os.Looper;
+import android.os.MessageQueue;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -15,11 +16,11 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * The windows the app has on screen: activities, and the dialogs, sheets and popups above them. Android doesn't say when a
- * dialog opens. So {@link #look} is called whenever that may have happened: a window won or lost the focus, a finger went up,
- * something was drawn. Main thread only.
+ * The windows the app has on screen: activities, and the dialogs, sheets and popups above them. Android doesn't say when one
+ * opens. So they are counted whenever the main thread has nothing left to do, which is right after a new one was drawn for
+ * the first time, and {@link #look} is called when a window won or lost the focus or a finger went up. Main thread only.
  */
-final class Windows {
+final class Windows implements MessageQueue.IdleHandler {
   interface Listener {
     /** A frame is about to be drawn. Called for every one, so this must cost next to nothing. */
     void onDraw(View root);
@@ -28,15 +29,56 @@ final class Windows {
     void onWindowsChanged();
   }
 
+  /**
+   * Apps set callbacks of their own while ours is in place, so this may have to be done again. But some libraries put theirs
+   * around ours whenever the activity comes back, and taking turns with them has to end somewhere.
+   */
+  private static final int MAX_CALLBACKS = 10;
+
   private static Object manager;
   private static Field views;
+  private static boolean hidden;
 
   private final Listener listener;
   private final Touches touches;
+  /** Enough of the windows there were at the last count to tell whether they are still the same. */
+  private long counted;
+  private boolean counting;
+  private boolean idling;
 
   Windows(Listener listener, Touches touches) {
     this.listener = listener;
     this.touches = touches;
+  }
+
+  /** Whether to tell the listener when a window comes or goes without a touch, as a tooltip does. */
+  void keepCounting(boolean on) {
+    counting = on;
+    if (!on || idling) return;
+    idling = true;
+    Looper.myQueue().addIdleHandler(this);
+  }
+
+  /** Called very often, so it only does what a few field reads can tell. */
+  @Override
+  public boolean queueIdle() {
+    try {
+      long now = counting ? count() : counted;
+      if (now != counted) {
+        counted = now;
+        listener.onWindowsChanged();
+      }
+    } catch (Throwable t) {
+      Log.failed("counting windows", t);
+    }
+    idling = counting;
+    return counting;
+  }
+
+  private static long count() {
+    long sum = 0;
+    for (View root : all()) if (isOurs(root)) sum = sum * 31 + System.identityHashCode(root);
+    return sum;
   }
 
   /** Starts watching the windows that are new. */
@@ -84,6 +126,7 @@ final class Windows {
   static List<View> all() {
     if (Build.VERSION.SDK_INT >= 29) return WindowInspector.getGlobalWindowViews();
     // Before Android 10 there is no public list. This one is open to apps on all the versions it is used on.
+    if (hidden) return Collections.emptyList();
     try {
       if (views == null) {
         Class<?> type = Class.forName("android.view.WindowManagerGlobal");
@@ -95,6 +138,7 @@ final class Windows {
       return new ArrayList<>((List<View>) views.get(manager));
     } catch (Throwable t) {
       Log.failed("finding windows", t);
+      hidden = true; // asking again would cost time whenever the main thread comes to rest
       return Collections.emptyList();
     }
   }
@@ -124,6 +168,7 @@ final class Windows {
       implements View.OnAttachStateChangeListener, ViewTreeObserver.OnDrawListener, ViewTreeObserver.OnWindowFocusChangeListener {
     private final View root;
     final Window window;
+    private int callbacks;
 
     Watch(View root, Window known) {
       this.root = root;
@@ -138,8 +183,12 @@ final class Windows {
       ViewTreeObserver observer = root.getViewTreeObserver();
       observer.addOnDrawListener(this);
       observer.addOnWindowFocusChangeListener(this);
-      if (window != null) TouchCallback.install(window, touches);
+      hearTouches();
       listener.onWindowsChanged();
+    }
+
+    private void hearTouches() {
+      if (window != null && callbacks < MAX_CALLBACKS && TouchCallback.install(window, touches)) callbacks++;
     }
 
     @Override
@@ -163,7 +212,7 @@ final class Windows {
 
     @Override
     public void onDraw() {
-      if (window != null) TouchCallback.install(window, touches);
+      hearTouches();
       listener.onDraw(root);
     }
   }

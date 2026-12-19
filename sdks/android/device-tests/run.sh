@@ -10,6 +10,8 @@ bash "$here/settle.sh"
 adb install -r "$here/build/outputs/apk/debug/insightflow-device-tests-debug.apk" || exit 1
 adb install -r "$here/build/outputs/apk/androidTest/debug/insightflow-device-tests-debug-androidTest.apk" || exit 1
 adb shell settings put secure show_ime_with_hard_keyboard 1
+# Some tests let the app crash. Where Android can do without telling the user in a dialog, it should.
+adb shell settings put global hide_error_dialogs 1
 adb logcat -c || true
 adb shell am instrument -w $app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt"
 adb logcat -d -v time > "$out/logcat.txt"

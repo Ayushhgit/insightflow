@@ -108,10 +108,11 @@ final class ActivityWatcher
     onTop(showing);
     arrival = Arrival.of(showing, false);
     front = true;
+    windows.keepCounting(true);
     frontSince = Moment.now();
     engine.onScreenExpected();
     opened(0);
-    names.check();
+    names.onResumed();
     updateRecorder();
   }
 
@@ -122,9 +123,9 @@ final class ActivityWatcher
     return activity != null && activity.getWindow().peekDecorView() == root ? activity : null;
   }
 
-  /** The user has just agreed to be counted: what is showing now is where it begins. */
+  /** Recording has just begun. Until now, what was passed on may have been dropped. */
   void announce() {
-    if (front && announced) engine.onOpenSinceConsent(Moment.now(), startMs, arrival, shown, width, height);
+    if (front && announced) engine.onInUse(Moment.now(), startMs, arrival, shown, width, height);
   }
 
   // ------------------------------------------------------------------ activities
@@ -148,6 +149,7 @@ final class ActivityWatcher
       main.removeCallbacks(notRebuilt);
       if (front) return;
       front = true;
+      windows.keepCounting(true);
       frontSince = Moment.now();
       engine.onScreenExpected(); // what the app reports from here on belongs after the opening
       // A new intent is delivered only after this, but before the next message. The first time, a frame comes first.
@@ -162,12 +164,14 @@ final class ActivityWatcher
       meet(activity);
       onTop(activity);
       windows.watch(activity.getWindow().getDecorView(), activity.getWindow());
-      names.check();
+      names.onResumed();
     });
   }
 
   @Override
-  public void onActivityPaused(Activity activity) {}
+  public void onActivityPaused(Activity activity) {
+    names.onPaused(activity);
+  }
 
   @Override
   public void onActivityStopped(Activity activity) {
@@ -225,6 +229,7 @@ final class ActivityWatcher
     opened(0); // in case it was too short for a frame
     names.settle();
     front = false;
+    windows.keepCounting(false);
     announced = false;
     arrival = null;
     updateRecorder();
@@ -323,5 +328,6 @@ final class ActivityWatcher
   @Override
   public void onDrag(Moment from, List<int[]> path) {
     engine.onDrag(from, path);
+    recorder.onDrag();
   }
 }

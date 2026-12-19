@@ -13,10 +13,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven {
-            url = uri("https://insights.example.com/maven")
-            content { includeGroup("io.github.ayushhgit") }
-        }
+        maven("https://insights.example.com/maven") { content { includeGroup("io.github.ayushhgit") } }
     }
 }
 ```
@@ -75,7 +72,7 @@ Options are the fourth argument: `InsightFlowOptions().requireConsent(true).mask
 | Start time | From the start of the process to the first frame the user sees. |
 | Screens | Named after the activity (`CheckoutActivity` is "Checkout"), or after the fragment that fills it. |
 | Taps | Where, and on what: the label and the id of the button, row or Compose control, also in dialogs and sheets. Repeated taps on one spot are reported as rage taps. |
-| Errors | Uncaught exceptions, written to the device before the app dies and sent at the next start. |
+| Errors | Uncaught exceptions, written to the device before the app dies and sent at the next start. That includes a crash in the app's first moments. |
 | Pictures | For heatmaps and replay: a small picture after each new screen and tap, and once a second while something moves. None while nothing changes. |
 | Source | The link that opened the app, with its `utm_` parameters, the app or web page it came from, and the store it was installed from. |
 | Device | Model, Android version, screen, language, time zone, memory, network type, battery level and the like. No permission is needed, and there is no advertising id. |
@@ -127,16 +124,16 @@ Pictures are covered on the device, before they are compressed, stored or sent:
 | Code | `InsightFlow.mask(view)` | `InsightFlow.block(view)` |
 | Compose | `Modifier.testTag("if-mask")` | `Modifier.testTag("if-block")` |
 
-In Compose the tag only has to begin like that: `if-mask-balance` works too. A composable without any content that tools can
-see, such as a bare `Canvas`, gets one with `testTag`.
+In Compose the tag only has to begin like that: `if-mask-balance` works too. If an element has the modifier
+`clearAndSetSemantics`, put the tag in front of that: what comes after it or is inside the element can't be found.
 
 What is typed is never read. Labels of taps lose e-mail addresses and numbers of 6 or more digits. Links lose everything but
 `utm_` parameters.
 
 ### Consent
 
-With `requireConsent(true)`, or the setting of that name in the dashboard, nothing is stored or sent until you pass on the
-user's answer. The answer is remembered.
+With `requireConsent(true)`, or the setting of that name in the dashboard, nothing about the user is stored or sent until you
+pass on their answer, not even a crash. What your app reports meanwhile waits in memory. The answer is remembered.
 
 ```kotlin
 InsightFlow.setConsent(true)
@@ -182,11 +179,11 @@ What the dashboard's project settings switch off stays off, whatever the app say
 ## Good to know
 
 - **Nothing arrives?** Set `dev.insightflow.DEBUG` to `true` and look at logcat. Android blocks servers without https; for one on
-  your own machine, add `android:usesCleartextTraffic="true"` while you develop.
+  your own machine, add `android:usesCleartextTraffic="true"` while you develop. Gradle does the same: there, add
+  `isAllowInsecureProtocol = true` next to `content`.
 - Taps in popups that are not dialogs, such as the list of a `Spinner`, are not reported.
 - Before Android 8, pictures are drawn by the app's own thread instead of the graphics chip, so there are fewer of them, and
   none while something moves.
-- If the very first start of the app crashes before the server has sent the project's settings, that crash is not reported.
 - An activity that is reused for a new link has to call `setIntent()` in `onNewIntent()`, or the link goes unnoticed.
 
 ## In this folder

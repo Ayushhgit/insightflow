@@ -45,6 +45,8 @@ final class ScreenNames {
 
   /** The activity that has the user's attention, whether or not it has been drawn yet. */
   private Activity top;
+  /** It can be used. Not so while it is being made, or while something like a permission dialog is in front of it. */
+  private boolean resumed;
   private final Map<Activity, Named> given = new WeakHashMap<>();
   /** Named before there was any activity. */
   private Named orphan;
@@ -73,11 +75,21 @@ final class ScreenNames {
 
   /** This activity is the one in front from now on. */
   void onTop(Activity activity) {
+    if (top != activity) resumed = false;
     top = activity;
     if (orphan != null) {
       given.put(activity, orphan);
       orphan = null;
     }
+  }
+
+  void onResumed() {
+    resumed = true;
+    check();
+  }
+
+  void onPaused(Activity activity) {
+    if (top == activity) resumed = false;
   }
 
   void onGone(Activity activity) {
@@ -86,7 +98,8 @@ final class ScreenNames {
 
   /** Something happened that can have changed the screen. The name is looked up when it has been drawn. */
   void check() {
-    if (top == null) return;
+    // When an activity pauses, so do its fragments. That doesn't make it another screen.
+    if (top == null || (!resumed && !changing)) return;
     if (!changing) {
       changing = true;
       since = null;
@@ -142,7 +155,7 @@ final class ScreenNames {
     if (top == null) return null;
     Named named = given.get(top);
     if (named != null || !automatic) return named;
-    String fragment = Fragments.screenIn(top);
+    String fragment = Fragments.screenIn(top, resumed);
     return fragment == null ? null : new Named(fragment, null, false);
   }
 

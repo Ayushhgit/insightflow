@@ -19,6 +19,7 @@ import org.json.JSONObject
 /** An InsightFlow server inside the test: it says yes to everything and remembers what it was sent. */
 class Server {
     private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    private val known = mutableSetOf<String>()
     private var page = JSONObject()
 
     val address = "http://127.0.0.1:${socket.localPort}"
@@ -57,7 +58,7 @@ class Server {
     private fun read(body: ByteArray) {
         val end = body.indexOf('\n'.code.toByte())
         val sent = JSONObject(String(body, 0, end)).getJSONArray("e")
-        for (i in 0 until sent.length()) events += sent.getJSONObject(i)
+        for (i in 0 until sent.length()) sent.getJSONObject(i).let { if (known.add(it.getString("u"))) events += it }
         val frames = ByteBuffer.wrap(body, end + 1, body.size - end - 1)
         while (frames.hasRemaining()) {
             frames.getInt() // the frame's number

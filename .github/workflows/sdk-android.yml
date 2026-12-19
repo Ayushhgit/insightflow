@@ -74,7 +74,7 @@ jobs:
           arch: x86_64
           target: default
           profile: pixel_6
-          cores: 4
+          cores: ${{ matrix.api < 26 && 2 || 4 }}
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
@@ -125,7 +125,7 @@ jobs:
           arch: x86_64
           target: default
           profile: pixel_6
-          cores: 4
+          cores: ${{ matrix.api < 26 && 2 || 4 }}
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: false # what moves has to stay covered too
@@ -135,3 +135,40 @@ jobs:
         with:
           name: device-${{ matrix.api }}
           path: device-results/
+
+  # Temporary: finds out with which settings the old versions of Android start on these machines.
+  boot:
+    name: Boot ${{ matrix.api }} ${{ matrix.arch }} ${{ matrix.cores }} ${{ matrix.target }} ${{ matrix.ram }} ${{ matrix.profile }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 24, arch: x86_64, cores: 4, target: default, extra: -show-kernel }
+          - { api: 24, arch: x86_64, cores: 2, target: default }
+          - { api: 24, arch: x86_64, cores: 1, target: default }
+          - { api: 24, arch: x86, cores: 4, target: default }
+          - { api: 24, arch: x86, cores: 2, target: default }
+          - { api: 24, arch: x86_64, cores: 4, target: google_apis }
+          - { api: 24, arch: x86_64, cores: 4, target: default, ram: 2048M }
+          - { api: 24, arch: x86_64, cores: 4, target: default, profile: Nexus 6 }
+          - { api: 21, arch: x86_64, cores: 2, target: default }
+          - { api: 21, arch: x86_64, cores: 1, target: default }
+          - { api: 21, arch: x86, cores: 2, target: default }
+          - { api: 23, arch: x86_64, cores: 2, target: default }
+          - { api: 26, arch: x86_64, cores: 4, target: default }
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash sdks/android/device-tests/host.sh
+      - uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 9
+        with:
+          api-level: ${{ matrix.api }}
+          arch: ${{ matrix.arch }}
+          target: ${{ matrix.target }}
+          profile: ${{ matrix.profile || 'pixel_6' }}
+          cores: ${{ matrix.cores }}
+          ram-size: ${{ matrix.ram || '4096M' }}
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none ${{ matrix.extra }}
+          script: adb shell "getprop ro.build.version.release; uname -a; cat /proc/cpuinfo | grep -c processor; cat /proc/loadavg"

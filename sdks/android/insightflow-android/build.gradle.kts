@@ -18,7 +18,6 @@ android {
         buildConfigField("String", "VERSION", "\"$version\"")
         // Newer APIs are only used behind version checks, so apps that compile against an old SDK can use the library.
         aarMetadata { minCompileSdk = 21 }
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures { buildConfig = true }

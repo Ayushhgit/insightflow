@@ -21,8 +21,12 @@ final class Fragments {
     if (PRESENT) FragmentScreens.watch(activity, changed);
   }
 
-  /** The name of the fragment that is the activity's current screen, or null when none is. */
-  static String screenIn(Activity activity) {
-    return PRESENT ? FragmentScreens.screenIn(activity) : null;
+  /**
+   * The name of the fragment that is the activity's current screen, or null when none is.
+   *
+   * @param resumed the activity is in use, and not just visible behind another one
+   */
+  static String screenIn(Activity activity, boolean resumed) {
+    return PRESENT ? FragmentScreens.screenIn(activity, resumed) : null;
   }
 }

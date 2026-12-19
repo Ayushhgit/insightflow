@@ -1,6 +1,7 @@
 package dev.insightflow;
 
 import android.app.Activity;
+import android.graphics.Rect;
 import android.view.View;
 import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.Fragment;
@@ -40,21 +41,21 @@ final class FragmentScreens extends FragmentManager.FragmentLifecycleCallbacks {
     changed.run();
   }
 
-  static String screenIn(Activity activity) {
+  static String screenIn(Activity activity, boolean resumed) {
     if (!(activity instanceof FragmentActivity)) return null;
     View window = activity.getWindow().getDecorView();
     float size = (float) window.getWidth() * window.getHeight() * MIN_SHARE;
-    Fragment screen = innermost(((FragmentActivity) activity).getSupportFragmentManager(), size);
+    Fragment screen = innermost(((FragmentActivity) activity).getSupportFragmentManager(), size, resumed);
     return screen == null ? null : ScreenNames.of(screen.getClass(), "Fragment");
   }
 
   /** The topmost fragment that fills most of the window, or the one inside it that does. */
-  private static Fragment innermost(FragmentManager manager, float size) {
+  private static Fragment innermost(FragmentManager manager, float size, boolean resumed) {
     List<Fragment> fragments = manager.getFragments();
     for (int i = fragments.size() - 1; i >= 0; i--) {
       Fragment fragment = fragments.get(i);
-      if (!shows(fragment, size)) continue;
-      Fragment inside = innermost(fragment.getChildFragmentManager(), size);
+      if (!shows(fragment, size, resumed)) continue;
+      Fragment inside = innermost(fragment.getChildFragmentManager(), size, resumed);
       if (inside != null) return inside;
       // AndroidX's own fragments, such as NavHostFragment, only hold others.
       if (!fragment.getClass().getName().startsWith("androidx.")) return fragment;
@@ -63,10 +64,14 @@ final class FragmentScreens extends FragmentManager.FragmentLifecycleCallbacks {
   }
 
   @SuppressWarnings("deprecation") // getUserVisibleHint is how the old ViewPager marks the page that is showing
-  private static boolean shows(Fragment fragment, float size) {
-    if (fragment == null || !fragment.isResumed() || fragment.isHidden() || !fragment.getUserVisibleHint()) return false;
+  private static boolean shows(Fragment fragment, float size, boolean resumed) {
+    if (fragment == null || fragment.isHidden() || !fragment.getUserVisibleHint()) return false;
     if (fragment instanceof DialogFragment && ((DialogFragment) fragment).getShowsDialog()) return false;
     View view = fragment.getView();
-    return view != null && view.isShown() && (float) view.getWidth() * view.getHeight() >= size;
+    if (view == null || !view.isShown()) return false;
+    if (resumed) return fragment.isResumed() && (float) view.getWidth() * view.getHeight() >= size;
+    // Behind another activity no fragment is resumed, not even the one that people see.
+    Rect visible = new Rect();
+    return view.getGlobalVisibleRect(visible) && (float) visible.width() * visible.height() >= size;
   }
 }

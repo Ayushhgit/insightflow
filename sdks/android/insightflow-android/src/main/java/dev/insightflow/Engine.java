@@ -6,8 +6,8 @@ import android.content.res.Resources;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import dev.insightflow.Gate.Phase;
 import java.io.File;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,27 +19,6 @@ import org.json.JSONObject;
  * thread or whichever thread the app calls from; all the work is done on the worker thread.
  */
 final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
-  private enum Phase {
-    /** Reading what is on the device, or asking the server for the project's settings. Everything waits. */
-    STARTING,
-    /** The user has to agree first. Nothing is stored or sent, and only what the app asks for is remembered. */
-    WAITING,
-    ON,
-    /** Until the next launch, or until the user changes their mind. */
-    OFF
-  }
-
-  /** Something to do once the phase allows it. */
-  private static final class Held {
-    final boolean asked;
-    final Runnable step;
-
-    Held(boolean asked, Runnable step) {
-      this.asked = asked;
-      this.step = step;
-    }
-  }
-
   private static final long CONFIG_MAX_AGE_MS = 24 * 60 * 60_000L;
   private static final long BEAT_MS = 15_000;
   /** How long events wait for the screen they belong to: after the start of the process, while the app opens, in the app. */
@@ -49,8 +28,9 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
   /** How long events from the background wait for others before they are sent. */
   private static final long GATHER_MS = 3000;
   private static final long GPU_AFTER_MS = 3000;
-  private static final long CRASH_WAIT_MS = 1500;
-  private static final int MAX_HELD = 300;
+  /** How long a crash may wait until everything is on the disk, and then for an upload that is on its way. */
+  private static final long CRASH_WAIT_MS = 2000;
+  private static final long LAST_UPLOAD_MS = 1000;
   /** A caught error in a loop would push everything else out of the queue. */
   private static final int MAX_SAME_ERROR = 5;
   private static final int MAX_DIFFERENT_ERRORS = 50;
@@ -64,15 +44,15 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
   private final Handler main = new Handler(Looper.getMainLooper());
   private final Worker worker = new Worker();
   private final ActivityWatcher watcher;
+  private final Gate gate = new Gate(this::checkRecording);
+  private final Moment launched = Moment.now();
 
   /** What may be recorded. Replaced, never changed, so every thread can read it. */
   private volatile Settings settings;
   /** The settings to take pictures with, or null while this session isn't recorded. */
   private volatile Settings recorded;
-  private volatile Phase phase = Phase.STARTING;
 
   // From here on everything belongs to the worker thread.
-  private final List<Held> held = new ArrayList<>();
   private final Map<String, Integer> errors = new HashMap<>();
   private final Painter painter = new Painter();
   private File folder;
@@ -92,8 +72,6 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
   private boolean inFront;
   private boolean justLaunched;
   private boolean gathering;
-  /** The app was opened while nothing was to be recorded, so that has to be made up for. */
-  private boolean missed;
   /** Timers can't be cancelled; one that finds another number here is out of date. */
   private int beat;
   private int expectation;
@@ -132,20 +110,39 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
   }
 
   private void prepare() {
+    settings = new Settings(options, state.config);
+    // Nothing is sent before the user agrees, so nobody would notice that the project has stopped asking for it.
+    boolean outdated = needsConsent() && isConfigOld();
     if (Boolean.FALSE.equals(state.consent)) {
       enter(Phase.OFF);
-    } else if (options.requireConsent && state.consent == null) {
-      enter(Phase.WAITING);
-    } else if (state.config != null) {
-      begin();
-    } else {
+    } else if (options.requireConsent && needsConsent()) {
+      awaitConsent();
+    } else if (state.config == null || outdated) {
       enter(Phase.STARTING);
       http.post(Uploader.askForConfig(key, System.currentTimeMillis()), reply -> worker.post(() -> onFirstConfig(reply)));
+    } else {
+      begin();
     }
   }
 
+  private boolean needsConsent() {
+    return settings.requireConsent && !Boolean.TRUE.equals(state.consent);
+  }
+
+  private boolean isConfigOld() {
+    return System.currentTimeMillis() - state.configAt > CONFIG_MAX_AGE_MS;
+  }
+
+  /** Nothing about the user stays on the device until they have agreed, not even from a time when nobody asked them. */
+  private void awaitConsent() {
+    erase();
+    if (state.config != null) state.save(); // so that the next launch knows the settings from its first moment
+    enter(Phase.WAITING);
+  }
+
   private void onFirstConfig(Uploader.Reply reply) {
-    if (phase != Phase.STARTING) return;
+    if (gate.isOpen() && reply.config() != null) onConfig(reply.config()); // a crash couldn't wait for them
+    if (gate.phase() != Phase.STARTING) return;
     if (reply.status == 404) {
       onUnknownProject();
       return;
@@ -159,37 +156,46 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
 
   private void begin() {
     settings = new Settings(options, state.config);
-    if (settings.requireConsent && !Boolean.TRUE.equals(state.consent)) {
-      enter(Phase.WAITING);
+    if (needsConsent()) {
+      awaitConsent();
       return;
     }
     long now = System.currentTimeMillis();
     Identity identity = new Identity(state, now);
     state.save();
-    if (Sampling.unit(state.visitor) >= settings.sampleRate) {
-      Log.d("this install is not part of the sample");
-      enter(Phase.OFF);
-      return;
-    }
     queue = new EventQueue(new File(folder, "queue"));
     queue.load(now);
-    for (String line : Disk.lines(crashes())) {
+    List<String> reports = Disk.lines(crashes());
+    for (String line : reports) {
       Event crash = Event.parse(line);
-      if (crash != null) queue.add(crash);
+      if (crash != null && settings.errors) queue.add(crash);
     }
     Disk.delete(crashes());
     frames = new FrameStore(new File(folder, "frames"));
     frames.load(now);
+    if (!isInSample()) {
+      enter(Phase.OFF);
+      return;
+    }
     replay = new Recording(state, frames);
     tracker = new Tracker(appId, identity, this);
     uploader = new Uploader(key, TimeZone.getDefault().getID(), queue, frames, this);
-    if (now - state.configAt > CONFIG_MAX_AGE_MS) uploader.refreshConfigFirst();
+    if (isConfigOld()) uploader.refreshConfigFirst();
     appInfo = DeviceInfo.app(app);
     expect(NO_ACTIVITY_MS);
     enter(Phase.ON);
+    if (!reports.isEmpty()) uploader.flush(); // at once, because the app may well crash again in a moment
     worker.postLater(this::askForGpu, GPU_AFTER_MS);
-    if (missed) main.post(() -> safely(watcher::announce));
-    missed = false;
+    main.post(() -> safely(watcher::announce));
+  }
+
+  /** Whether this install is one of those the project wants to hear from. If not, what is waiting isn't sent either. */
+  private boolean isInSample() {
+    if (Sampling.unit(state.visitor) < settings.sampleRate) return true;
+    Log.d("this install is not part of the sample");
+    queue.clear();
+    frames.clear();
+    return false;
   }
 
   private File crashes() {
@@ -198,26 +204,16 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
 
   private void enter(Phase next) {
     Log.d("phase " + next);
-    phase = next;
-    if (next == Phase.STARTING) return;
-    List<Held> waiting = new ArrayList<>(held);
-    held.clear();
-    for (Held h : waiting) {
-      if (next == Phase.ON) run(h.step);
-      else if (next == Phase.WAITING && h.asked) held.add(h);
-      else missed = true;
-    }
+    gate.enter(next, Moment.now());
     checkRecording();
   }
 
   /** Nothing is recorded or sent from here on. */
-  private void stop(Phase next) {
+  private void stop() {
     if (uploader != null) uploader.stop();
     beat++;
     expectation++;
     inFront = false;
-    missed = true;
-    enter(next);
   }
 
   /** Removes everything there is about the person from the device. */
@@ -227,22 +223,14 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
     Disk.delete(folder);
   }
 
-  /** @param asked the app called for it. Such calls are kept until the user has agreed; what just happened is not. */
-  private void submit(final boolean asked, final Runnable step) {
-    worker.post(() -> {
-      if (phase == Phase.ON) {
-        run(step);
-      } else if (phase == Phase.STARTING || (phase == Phase.WAITING && asked)) {
-        if (held.size() < MAX_HELD) held.add(new Held(asked, step));
-      } else {
-        missed = true;
-      }
-    });
+  /** Something the app called for. */
+  private void asked(Moment at, Gate.Step step) {
+    worker.post(() -> gate.submit(true, at, step));
   }
 
-  private void run(Runnable step) {
-    safely(step);
-    checkRecording();
+  /** Something that happened in the app. */
+  private void happened(Moment at, Gate.Step step) {
+    worker.post(() -> gate.submit(false, at, step));
   }
 
   private static void safely(Runnable job) {
@@ -279,34 +267,34 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
   }
 
   void track(Moment at, String event, JSONObject props) {
-    submit(true, () -> tracker.track(at, event, props));
+    asked(at, when -> tracker.track(when, event, props));
   }
 
   void identify(Moment at, String user, JSONObject traits) {
-    submit(true, () -> tracker.identify(at, user, traits));
+    asked(at, when -> tracker.identify(when, user, traits));
   }
 
   void captureError(Moment at, JSONObject report) {
-    submit(true, () -> {
+    asked(at, when -> {
       if (!settings.errors) return;
       String what = report.optString("message") + report.optString("source");
       Integer before = errors.get(what);
       if (before == null ? errors.size() >= MAX_DIFFERENT_ERRORS : before >= MAX_SAME_ERROR) return;
       errors.put(what, before == null ? 1 : before + 1);
-      tracker.track(at, "$exception", report);
+      tracker.track(when, "$exception", report);
     });
   }
 
   void reset(Moment at) {
-    submit(true, () -> {
-      tracker.reset(at);
+    asked(at, when -> {
+      tracker.reset(when);
       state.save();
     });
   }
 
   void flush() {
-    submit(true, () -> {
-      tracker.engage(Moment.now());
+    asked(Moment.now(), when -> {
+      tracker.engage(when);
       replay.flush();
       uploader.flush();
     });
@@ -317,11 +305,12 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
       boolean refused = Boolean.FALSE.equals(state.consent);
       state.consent = granted;
       if (!granted) {
-        stop(Phase.OFF);
+        stop();
         erase();
+        enter(Phase.OFF);
       }
       state.save();
-      if (granted && (phase == Phase.WAITING || (phase == Phase.OFF && refused))) prepare();
+      if (granted && (gate.phase() == Phase.WAITING || (gate.phase() == Phase.OFF && refused))) prepare();
     });
   }
 
@@ -338,65 +327,65 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
   }
 
   void onOpen(Moment at, boolean cold, long startMs, Arrival arrival, int width, int height) {
-    submit(false, () -> {
+    happened(at, when -> {
       inFront = true;
       size(width, height);
-      tracker.open(at, cold, settings.performance ? startMs : 0, arrival);
+      tracker.open(when, cold, settings.performance ? startMs : 0, arrival);
       justLaunched = cold;
       expect(NO_SCREEN_MS);
       beatLater(++beat);
     });
   }
 
-  /** The user agreed while the app was in use: what is showing now is where it begins. */
-  void onOpenSinceConsent(Moment at, long startMs, Arrival arrival, ScreenNames.Named screen, int width, int height) {
-    submit(false, () -> {
-      if (inFront) return; // it has been opened again in the meantime
-      onOpen(at, true, startMs, arrival, width, height);
-      if (screen != null) onScreen(at, screen, width, height);
+  /** Recording begins while the app is in use. Unless its opening was recorded, it begins with what is showing now. */
+  void onInUse(Moment at, long startMs, Arrival arrival, ScreenNames.Named screen, int width, int height) {
+    happened(at, when -> {
+      if (inFront) return;
+      onOpen(when, true, startMs, arrival, width, height);
+      if (screen != null) onScreen(when, screen, width, height);
     });
   }
 
   void onScreenExpected() {
-    submit(false, () -> {
+    happened(Moment.now(), when -> {
       tracker.expectScreen();
       expect(inFront ? NO_SCREEN_MS : NO_OPENING_MS);
     });
   }
 
   void onScreen(Moment at, ScreenNames.Named screen, int width, int height) {
-    submit(false, () -> {
+    happened(at, when -> {
       size(width, height);
-      tracker.screen(at, screen.name, screen.props);
+      tracker.screen(when, screen.name, screen.props);
       uploadAfterLaunch();
     });
   }
 
   void onTap(Moment at, Tap tap, int width, int height) {
-    submit(false, () -> {
+    happened(at, when -> {
       if (!inFront) return;
       size(width, height);
-      if (recorded != null) replay.tap(at.wall, tap.x, tap.y);
+      if (recorded != null) replay.tap(when.wall, tap.x, tap.y);
       if (!settings.clicks) return;
-      tracker.tap(at, tap, settings.maskText);
+      tracker.tap(when, tap, settings.maskText);
       worker.postLater(() -> {
-        if (phase == Phase.ON) tracker.settleTaps(Moment.now());
+        if (gate.isOpen()) tracker.settleTaps(Moment.now());
       }, RageTaps.WINDOW_MS + 50);
     });
   }
 
   void onDrag(Moment from, List<int[]> path) {
-    submit(false, () -> {
-      if (inFront && recorded != null) replay.drag(from.wall, path);
+    happened(from, when -> {
+      if (inFront && recorded != null) replay.drag(when.wall, path);
     });
   }
 
   void onBackground(Moment at) {
-    submit(false, () -> {
+    happened(at, when -> {
       if (!inFront) return; // its opening was not to be recorded either
       beat++;
       expectation++;
-      tracker.background(at);
+      tracker.background(when);
       inFront = false;
       replay.flush();
       state.save();
@@ -411,13 +400,18 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
     JSONObject report = ErrorReport.of(error, true, null);
     if (Looper.myLooper() == Looper.getMainLooper()) safely(() -> watcher.names().settle());
     worker.finish(() -> {
-      if (phase != Phase.ON) return;
-      tracker.lastWords(at);
+      // The project's settings haven't come yet. If they forbid any of this, the next launch deletes it.
+      if (gate.phase() == Phase.STARTING) begin();
+      if (!gate.isOpen()) return;
+      tracker.lastWords(at, launched);
       replay.flush();
       state.save();
     }, CRASH_WAIT_MS);
-    Event crash = phase == Phase.ON ? tracker.crash(at, report) : null;
+    Event crash = gate.isOpen() ? tracker.crash(at, report) : null;
     if (crash != null) Disk.append(crashes(), crash.line());
+    // An app that crashes at every start would never get to say so, if what is on its way couldn't arrive.
+    http.finish(LAST_UPLOAD_MS);
+    worker.finish(() -> {}, LAST_UPLOAD_MS);
   }
 
   private void size(int width, int height) {
@@ -431,7 +425,7 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
 
   private void beatLater(int mine) {
     worker.postLater(() -> {
-      if (mine != beat || phase != Phase.ON) return;
+      if (mine != beat || !gate.isOpen()) return;
       tracker.engage(Moment.now());
       replay.flush();
       state.save();
@@ -445,7 +439,7 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
   private void expect(long ms) {
     int mine = ++expectation;
     worker.postLater(() -> {
-      if (mine != expectation || phase != Phase.ON) return;
+      if (mine != expectation || !gate.isOpen()) return;
       tracker.release(null);
       justLaunched = false;
       uploader.flush();
@@ -459,7 +453,7 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
   }
 
   private void askForGpu() {
-    if (phase != Phase.ON) return;
+    if (!gate.isOpen()) return;
     if (state.gpu != null && Build.FINGERPRINT.equals(state.gpu.optString("build"))) return;
     JSONObject gpu = Gpu.read();
     if (gpu == null) gpu = new JSONObject();
@@ -472,7 +466,7 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
 
   /** Starts or stops taking pictures, as the session, the settings and the space that is left say. */
   private void checkRecording() {
-    boolean on = phase == Phase.ON && settings.replay && state.session != null && !replay.full()
+    boolean on = gate.isOpen() && settings.replay && state.session != null && !replay.full()
         && Sampling.unit(state.session + ":replay") < settings.replayRate;
     Settings now = on ? settings : null;
     if (on && recorded == null) replay.restart();
@@ -489,7 +483,7 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
   @Override
   public void onTaken(Shot shot) {
     // A picture from before the session began shows what another user was doing.
-    boolean counts = phase == Phase.ON && recorded != null && shot.at.wall >= state.sessionStart;
+    boolean counts = gate.isOpen() && recorded != null && shot.at.wall >= state.sessionStart;
     String image = counts ? painter.paint(shot, !replay.shows(shot.url, shot.width, shot.height)) : null;
     if (image != null) replay.picture(shot.at.wall, shot.url, shot.width, shot.height, image);
     main.post(() -> watcher.recorder().onDeveloped(image != null));
@@ -515,7 +509,7 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
     gathering = true;
     worker.postLater(() -> {
       gathering = false;
-      if (phase == Phase.ON) uploader.flush();
+      if (gate.isOpen()) uploader.flush();
     }, GATHER_MS);
   }
 
@@ -564,13 +558,14 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
     state.configAt = System.currentTimeMillis();
     if (!same) {
       settings = new Settings(options, config);
-      if (settings.requireConsent && !Boolean.TRUE.equals(state.consent)) {
-        stop(Phase.WAITING);
-        erase();
-      } else if (Sampling.unit(state.visitor) >= settings.sampleRate) {
-        stop(Phase.OFF);
-        queue.clear();
-        frames.clear();
+      if (needsConsent()) {
+        stop();
+        awaitConsent();
+        return;
+      }
+      if (!isInSample()) {
+        stop();
+        enter(Phase.OFF);
       }
       checkRecording();
     }
@@ -580,6 +575,7 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
   @Override
   public void onUnknownProject() {
     Log.setup("The server does not know this project id. Nothing is recorded until the next launch.");
-    stop(Phase.OFF);
+    stop();
+    enter(Phase.OFF);
   }
 }

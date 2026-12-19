@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- For a dialog that asks for a permission. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
     <!-- The server is in the app itself, at http://127.0.0.1. -->
     <application
+        android:name=".App"
         android:label="Device tests"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true">
@@ -21,6 +26,9 @@
         <activity
             android:name=".ElsewhereActivity"
             android:process=":elsewhere" />
+        <activity
+            android:name=".LaunchActivity"
+            android:process=":launch" />
     </application>
 
 </manifest>

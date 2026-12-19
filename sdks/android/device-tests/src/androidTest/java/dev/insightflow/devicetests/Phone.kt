@@ -1,5 +1,7 @@
 package dev.insightflow.devicetests
 
+import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
@@ -34,15 +36,32 @@ object Phone {
 
     fun onMain(job: () -> Unit) = instrumentation.runOnMainSync(job)
 
-    /** Taps the middle of what shows this text. */
-    fun tap(text: String) {
-        val area = waitFor("\"$text\" on the screen") { search(automation.rootInActiveWindow, text) }
-        drag(area.exactCenterX(), area.exactCenterY(), area.exactCenterY(), 60)
+    fun home() = automation.performGlobalAction(GLOBAL_ACTION_HOME)
+
+    /** One of the app's processes, while it is there. */
+    fun process(name: String) = (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
+        .runningAppProcesses?.firstOrNull { it.processName.endsWith(name) }
+
+    /** Android says when an app has crashed, in a dialog that stays in front of everything else. */
+    fun closeErrors() {
+        val until = SystemClock.uptimeMillis() + 3000
+        while (SystemClock.uptimeMillis() < until) {
+            val front = automation.rootInActiveWindow?.takeIf { "${it.packageName}" == "android" }
+            search(front, Regex("(?i)ok|close|close app"))?.let { return tap(it) }
+            SystemClock.sleep(250)
+        }
     }
 
-    private fun search(node: AccessibilityNodeInfo?, text: String): Rect? {
+    /** Taps the middle of what shows this text. */
+    fun tap(text: String) = tap(Regex(Regex.escape(text), RegexOption.IGNORE_CASE))
+
+    fun tap(text: Regex) = tap(waitFor("\"$text\" on the screen") { search(automation.rootInActiveWindow, text) })
+
+    private fun tap(area: Rect) = drag(area.exactCenterX(), area.exactCenterY(), area.exactCenterY(), 60)
+
+    private fun search(node: AccessibilityNodeInfo?, text: Regex): Rect? {
         if (node == null) return null
-        if (node.isVisibleToUser && (text.equals("${node.text}", true) || text.equals("${node.contentDescription}", true))) {
+        if (node.isVisibleToUser && (text.matches("${node.text}") || text.matches("${node.contentDescription}"))) {
             return Rect().also(node::getBoundsInScreen)
         }
         return (0 until node.childCount).firstNotNullOfOrNull { search(node.getChild(it), text) }

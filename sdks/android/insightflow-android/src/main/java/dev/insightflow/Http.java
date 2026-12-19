@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -43,6 +44,13 @@ final class Http {
       }
       then.with(reply);
     });
+  }
+
+  /** Waits for what is on its way, but not longer than this. */
+  void finish(long ms) {
+    CountDownLatch done = new CountDownLatch(1);
+    thread.execute(done::countDown);
+    Worker.await(done, ms);
   }
 
   /** Having no network is normal. Being forbidden to use it is a mistake in the setup that nobody would find otherwise. */

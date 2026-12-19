@@ -1,6 +1,7 @@
 package dev.insightflow.devicetests
 
 import android.app.Activity
+import android.app.Application
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.ViewGroup
@@ -9,6 +10,29 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import dev.insightflow.InsightFlow
 import dev.insightflow.InsightFlowOptions
+import java.io.File
+import org.json.JSONObject
+
+/** In the process of LaunchActivity, this does what a test has written down: it starts the SDK, and may crash right after. */
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        if (!File("/proc/self/cmdline").readText().trim('\u0000').endsWith(":launch")) return
+        val plan = JSONObject(File(filesDir, "launch.json").readText())
+        val options = InsightFlowOptions().allProcesses(true).requireConsent(plan.getBoolean("ask")).debug(true)
+        InsightFlow.start(this, "if_devicetests", plan.getString("server"), options)
+        File(filesDir, "launched").createNewFile()
+        check(!plan.getBoolean("crash")) { "Broken at launch" }
+    }
+}
+
+/** Shows itself for a moment and goes again, so that it isn't in the way of the tests that follow. */
+class LaunchActivity : Activity() {
+    override fun onResume() {
+        super.onResume()
+        window.decorView.postDelayed({ finish() }, 3000)
+    }
+}
 
 /** An empty activity. Every test says what to put on it. */
 open class Stage : FragmentActivity() {

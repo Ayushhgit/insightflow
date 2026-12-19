@@ -20,7 +20,8 @@ final class Recorder {
   private static final long MIN_GAP_MS = 500;
   private static final long MAX_GAP_MS = 4000;
   private static final long RETRY_MS = 100;
-  private static final long STRETCH_MS = 1000;
+  /** A list that was thrown has come to rest after this time. */
+  private static final long THROW_MS = 4000;
   /** Drawing all views may take at most one part in this many of the main thread's time. */
   private static final int DRAWING_SHARE = 40;
   /** From this on, drawing would be noticed while something moves, so those pictures are left out. */
@@ -52,7 +53,9 @@ final class Recorder {
   private long lastAt;
   private int unchanged;
   private boolean fingerDown;
-  private long fingerAt = -STRETCH_MS;
+  private long fingerAt;
+  /** The last touch moved something. */
+  private boolean dragged;
   private boolean waitsForFrame;
   private boolean scheduled;
   private final Runnable tick = () -> {
@@ -98,7 +101,12 @@ final class Recorder {
   void onFinger(boolean down) {
     fingerDown = down;
     fingerAt = SystemClock.uptimeMillis();
+    if (down) dragged = false;
     unchanged = 0;
+  }
+
+  void onDrag() {
+    dragged = true;
   }
 
   /** Called for every frame. */
@@ -170,8 +178,7 @@ final class Recorder {
     if (base == null || url == null || isTiny(activity)) return;
     List<View> roots = Windows.from(base);
     if (roots.isEmpty()) return;
-    boolean stretched = Build.VERSION.SDK_INT >= 31 && (fingerDown || SystemClock.uptimeMillis() - fingerAt < STRETCH_MS);
-    if (!camera.take(url, roots, settings, stretched, justDrawn)) {
+    if (!camera.take(url, roots, settings, isStretched(), justDrawn)) {
       waitsForFrame = true;
       schedule(MOVING_MS); // in case no frame comes
       return;
@@ -179,6 +186,13 @@ final class Recorder {
     lastAt = SystemClock.uptimeMillis();
     wanted = NEVER;
     movedSince = NEVER;
+  }
+
+  /** Since Android 12, a list that is pulled or thrown beyond its end may be stretched, until it doesn't move any more. */
+  private boolean isStretched() {
+    if (Build.VERSION.SDK_INT < 31) return false;
+    long now = SystemClock.uptimeMillis();
+    return fingerDown || (dragged && now - fingerAt < THROW_MS && now - movedAt < SETTLED_MS);
   }
 
   /** In a picture-in-picture window there is nothing to see and nothing to tap. */

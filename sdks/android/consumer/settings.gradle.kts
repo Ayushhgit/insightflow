@@ -13,9 +13,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven {
-            // A running server with -Pmaven=http://localhost:5190/maven, otherwise the files it would serve.
-            url = uri(providers.gradleProperty("maven").getOrElse("../../../app/public/maven"))
+        // A running server with -Pmaven=http://localhost:5190/maven, otherwise the files it would serve.
+        maven(providers.gradleProperty("maven").getOrElse("../../../app/public/maven")) {
             isAllowInsecureProtocol = true
             content { includeGroup("io.github.ayushhgit") }
         }
