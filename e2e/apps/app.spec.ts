@@ -188,18 +188,21 @@ test("the dashboard shows it", async ({ browser }) => {
   await page.click("button[type=submit]");
   await page.waitForURL((u) => !u.pathname.startsWith("/login"));
   const q = `project=${state.projectId}&range=today`;
-  const shot = async (url: string, name: string, settle = 2500) => {
+  /** Opens a page, checks that it speaks of an app, and takes its picture. */
+  const shot = async (url: string, name: string, settle = 2500, says: string[] = []) => {
     await page.goto(url);
     await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {}); // a dev server may still be reloading
     await page.waitForTimeout(settle);
     await expect(page.locator('[role="alert"]')).toHaveCount(0);
+    for (const text of says) await expect(page.getByText(text, { exact: true }).first(), `${name}: "${text}"`).toBeVisible();
+    await expect(page.getByText(/page ?views?\b|visitors?\b/i), `${name} speaks of websites`).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}${FRAMEWORK}-dashboard-${name}.png`, fullPage: true });
   };
-  await shot(`/overview?${q}`, "overview");
-  await shot(`/sessions/${rec.id}?${q}`, "session", 5000);
+  await shot(`/overview?${q}`, "overview", 2500, ["Screen views", "App versions", "Crash-free sessions"]);
+  await shot(`/sessions/${rec.id}?${q}`, "session", 5000, ["Opened the app"]);
   await shot(`/heatmaps?${q}&device=${rec.dv}&path=${encodeURIComponent(PRODUCT)}`, "heatmap", 4000);
   await shot(`/traffic?${q}`, "audience");
-  await shot(`/performance?${q}`, "performance");
+  await shot(`/performance?${q}`, "performance", 2500, ["Crash-free sessions", "By app version"]);
   expect(errors).toEqual([]);
   await ctx.close();
 });
