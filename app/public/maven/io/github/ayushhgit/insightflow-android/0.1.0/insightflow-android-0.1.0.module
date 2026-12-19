@@ -1,0 +1,78 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "io.github.ayushhgit",
+    "module": "insightflow-android",
+    "version": "0.1.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.6.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "insightflow-android-0.1.0.aar",
+          "url": "insightflow-android-0.1.0.aar",
+          "size": 140310,
+          "sha512": "2b11e5bfa33e2d611a9751cbbde49a795dbeab5fc1642af8d3a60ad4cfc72b0604e5feac9b15592ca5e83fa8da59888ba4249edfd360803cfacaea65b27a5c12",
+          "sha256": "dedd577f00ff67921b9ce6bc4cf5b6c4658edc53693f34bc1a5833ae91a7c451",
+          "sha1": "df81b08bbdf0be8c24d2729523cdcef0c551b749",
+          "md5": "2b46fbd5e73f93c45e3a21642f404d0b"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "insightflow-android-0.1.0.aar",
+          "url": "insightflow-android-0.1.0.aar",
+          "size": 140310,
+          "sha512": "2b11e5bfa33e2d611a9751cbbde49a795dbeab5fc1642af8d3a60ad4cfc72b0604e5feac9b15592ca5e83fa8da59888ba4249edfd360803cfacaea65b27a5c12",
+          "sha256": "dedd577f00ff67921b9ce6bc4cf5b6c4658edc53693f34bc1a5833ae91a7c451",
+          "sha1": "df81b08bbdf0be8c24d2729523cdcef0c551b749",
+          "md5": "2b46fbd5e73f93c45e3a21642f404d0b"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "insightflow-android-0.1.0-sources.jar",
+          "url": "insightflow-android-0.1.0-sources.jar",
+          "size": 80485,
+          "sha512": "7e0ac9e723b457f5991cb8ea9c12f865dc6d19696545b13b906834b6b06a57cad98bb3b93cb00a83e0c392dc3f3c5161b9e1412753a0fc2a9457ca2de9ffc278",
+          "sha256": "0db99e255fd965405701f9f57a358bb61f3961dd4698f3c1c191af684f0995e9",
+          "sha1": "86b4a4036271840de369c8fb801ad155a750a276",
+          "md5": "e1fcb187947afe0bfd35d2877e3d73e1"
+        }
+      ]
+    }
+  ]
+}

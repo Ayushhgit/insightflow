@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Build
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -42,13 +43,34 @@ object Phone {
     fun process(name: String) = (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
         .runningAppProcesses?.firstOrNull { it.processName.endsWith(name) }
 
-    /** Android says when an app has crashed, in a dialog that stays in front of everything else. */
+    /**
+     * Android says when an app has crashed, in a dialog that stays in front of everything else. Before Android 7 it always
+     * does, and keeps the process until somebody answers.
+     */
     fun closeErrors() {
-        val until = SystemClock.uptimeMillis() + 3000
+        val until = SystemClock.uptimeMillis() + if (Build.VERSION.SDK_INT < 24) 15_000 else 3000
+        var answered = false
         while (SystemClock.uptimeMillis() < until) {
             val front = automation.rootInActiveWindow?.takeIf { "${it.packageName}" == "android" }
-            search(front, Regex("(?i)ok|close|close app"))?.let { return tap(it) }
-            SystemClock.sleep(250)
+            val button = search(front, Regex("(?i)ok|close|close app"))
+            if (button == null && answered) return
+            // A dialog that is still moving into place doesn't feel a tap, so this asks again whether it has gone.
+            if (button != null) {
+                tap(button)
+                answered = true
+            }
+            SystemClock.sleep(500)
+        }
+    }
+
+    /** Taps this text until it has gone, for the same reason. */
+    fun dismiss(text: Regex) {
+        tap(text)
+        waitFor("\"$text\" to go away") {
+            SystemClock.sleep(500)
+            val still = search(automation.rootInActiveWindow, text)
+            if (still != null) tap(still)
+            true.takeIf { still == null }
         }
     }
 

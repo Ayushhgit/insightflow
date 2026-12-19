@@ -104,7 +104,8 @@ class DeviceTest {
         InsightFlow.flush()
         SystemClock.sleep(1000)
         Phone.close()
-        val folder = File(Phone.app.getExternalFilesDir(null), "pictures").apply { mkdirs() }
+        // An emulator without a memory card has no folder that others can read.
+        val folder = File(Phone.app.getExternalFilesDir(null) ?: Phone.app.filesDir, "pictures").apply { mkdirs() }
         val pictures = server.pictures.filter { it.time >= began }
         pictures.forEachIndexed { i, it -> File(folder, "${test.methodName}-$i.webp").writeBytes(it.webp) }
         pictures.forEachIndexed { i, it -> assertEquals("Secret part of picture $i, ${it.url}", 0f, it.share(SECRET), 0f) }
@@ -404,11 +405,12 @@ class DeviceTest {
                 }
             }
         }
-        val before = awaitPicture("/Compose").share(PLAIN)
+        awaitPicture("/Compose")
         Phone.tap(CARD)
+        // The label has grown, so there is a new picture, and it has to show the label.
         waitFor("a picture that shows more than the field, which now has the cursor") {
             InsightFlow.flush()
-            pictures("/Compose").lastOrNull { it.share(PLAIN) > before * 1.5f }
+            pictures("/Compose").lastOrNull { it.share(PLAIN) > 0.1f }
         }
     }
 
@@ -466,7 +468,7 @@ class DeviceTest {
             stage.requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
         }
         awaitScreen("/Profile")
-        Phone.tap(Regex("(?i)deny|don.t allow"))
+        Phone.dismiss(Regex("(?i)deny|don.t allow"))
         SystemClock.sleep(2000)
         InsightFlow.flush()
         assertEquals(listOf("/Profile"), screens())

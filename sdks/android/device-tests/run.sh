@@ -15,5 +15,11 @@ adb shell settings put global hide_error_dialogs 1
 adb logcat -c || true
 adb shell am instrument -w $app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt"
 adb logcat -d -v time > "$out/logcat.txt"
-adb pull "/sdcard/Android/data/$app/files/pictures" "$out/pictures" > /dev/null
+if ! adb pull "/sdcard/Android/data/$app/files/pictures" "$out/pictures" > /dev/null 2>&1; then
+  # Without a memory card the pictures are in the app's own folder, which only root may read.
+  adb root > /dev/null
+  sleep 3
+  adb wait-for-device
+  adb pull "/data/data/$app/files/pictures" "$out/pictures" > /dev/null
+fi
 grep -q "^OK (" "$out/tests.txt"
