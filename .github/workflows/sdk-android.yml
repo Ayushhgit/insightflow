@@ -27,11 +27,11 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v6
       - name: Unit tests and lint
-        run: ./gradlew :insightflow-android:testDebugUnitTest :insightflow-android:lintRelease
+        run: bash gradle-ci.sh :insightflow-android:testDebugUnitTest :insightflow-android:lintRelease
         working-directory: sdks/android
       - name: Publish to app/public/maven
         run: |
-          ./gradlew :insightflow-android:publishReleasePublicationToServerRepository
+          bash gradle-ci.sh :insightflow-android:publishReleasePublicationToServerRepository
           ls -l ../../app/public/maven/io/github/ayushhgit/insightflow-android/*/
         working-directory: sdks/android
       - name: Compare with the library in app/public/maven
@@ -44,7 +44,7 @@ jobs:
           test -z "$changed"
       - name: Build an app that gets the library from the server
         run: |
-          ./gradlew -p consumer assembleRelease -Pmaven=http://127.0.0.1:5190/maven
+          bash gradle-ci.sh -p consumer assembleRelease -Pmaven=http://127.0.0.1:5190/maven
           ls -l consumer/build/outputs/apk/release/
         working-directory: sdks/android
       - uses: actions/upload-artifact@v7
@@ -86,7 +86,7 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v6
       - name: Build Corner Shop
-        run: ./gradlew assembleRelease
+        run: bash ../../sdks/android/gradle-ci.sh assembleRelease
         working-directory: examples/android
       - run: bash sdks/android/device-tests/host.sh
       - name: Play the scenario
@@ -141,7 +141,7 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v6
       - name: Build the tests
-        run: ./gradlew -p device-tests assembleDebug assembleDebugAndroidTest
+        run: bash gradle-ci.sh -p device-tests assembleDebug assembleDebugAndroidTest
         working-directory: sdks/android
       - run: bash sdks/android/device-tests/host.sh
       - name: Run them
