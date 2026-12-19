@@ -20,7 +20,10 @@ start() {
 }
 
 shots=0
-shot() { import -window root "$out/$(printf %02d $((++shots)))-$1.png"; }
+shot() {
+  shots=$((shots + 1))
+  import -window root "$out/$(printf %02d $shots)-$1.png"
+}
 
 # tap <name> <y> [x] [times]
 tap() {

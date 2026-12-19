@@ -39,7 +39,8 @@ const uploads = [];
 page.on("console", (message) => console.log(`[page] ${message.text()}`));
 page.on("response", async (response) => {
   if (response.request().method() !== "POST" || !response.url().endsWith("/i")) return;
-  uploads.push({ ...read(response.request().postDataBuffer()), status: response.status(), reply: await response.json() });
+  const reply = await response.json().catch(() => null); // lost when the page is left at that moment
+  uploads.push({ ...read(response.request().postDataBuffer()), status: response.status(), reply });
 });
 
 const events = () => uploads.flatMap((upload) => upload.head.e);
@@ -82,7 +83,7 @@ await browser.close();
 site.close();
 
 console.log(events().map((event) => `${event.n} ${event.url} ${JSON.stringify(event.pr)}`).join("\n"));
-for (const { status, reply, head } of uploads) assert.deepEqual([status, reply.accepted], [200, head.e.length]);
+for (const { status, reply, head } of uploads) if (reply) assert.deepEqual([status, reply.accepted], [200, head.e.length]);
 assert.deepEqual(Object.keys(uploads[0].head).sort(), ["e", "k", "t"], "the first upload says nothing about the visitor");
 const visits = uploads.slice(1);
 const { a, d, tz } = visits[0].head;

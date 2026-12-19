@@ -43,17 +43,6 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
-      - name: Formatted as "dart format" does it
-        if: matrix.name == 'newest Flutter' && !cancelled()
-        run: |
-          dart format .
-          git diff > "$RUNNER_TEMP/format.patch"
-          git diff --exit-code
-      - uses: actions/upload-artifact@v7
-        if: failure() && matrix.name == 'newest Flutter'
-        with:
-          name: format
-          path: ${{ runner.temp }}/format.patch
       - name: Ready for pub.dev
         if: matrix.name == 'newest Flutter' && !cancelled()
         run: dart pub publish --dry-run
@@ -62,6 +51,29 @@ jobs:
         run: |
           flutter pub downgrade
           flutter analyze lib
+
+  # On its own, so that a misplaced line break does not hold up the tests on devices.
+  format:
+    name: Formatted as "dart format" does it
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: sdks/flutter
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get # the formatter goes by the package's language version
+      - run: |
+          dart format .
+          git diff > "$RUNNER_TEMP/format.patch"
+          git diff --exit-code
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: format
+          path: ${{ runner.temp }}/format.patch
 
   linux:
     name: Linux desktop
@@ -189,6 +201,8 @@ jobs:
       - uses: ./.github/actions/server
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
+      - name: Start the simulator # now, because it is busy for minutes after its first start
+        run: bash examples/flutter/e2e/ios.sh
       - name: Build the app # in debug mode: Flutter has no other for simulators
         working-directory: examples/flutter
         run: |
