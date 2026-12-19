@@ -198,25 +198,18 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
+      - name: Start an iPhone simulator # the first start takes minutes, so it starts while the app builds
+        run: echo "SIMULATOR=$(bash e2e/apps/ios/boot-simulator.sh)" | tee -a "$GITHUB_ENV"
       - uses: ./.github/actions/server
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
-      - name: Start the simulator # now, because it is busy for minutes after its first start
-        run: bash examples/flutter/e2e/ios.sh
       - name: Build the app # in debug mode: Flutter has no other for simulators
         working-directory: examples/flutter
         run: |
           flutter create --platforms=ios --org dev.insightflow --project-name cornershop .
           flutter build ios --simulator --debug --dart-define=IF_KEY="$IF_KEY" --dart-define=IF_HOST="$IF_HOST" --dart-define=IF_DEBUG=true
-      - uses: actions/setup-java@v6
-        with: { distribution: temurin, java-version: 17 }
-      - name: Install Maestro
-        run: |
-          curl -fsSL --retry 5 -o "$RUNNER_TEMP/maestro.zip" https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.14.0/maestro.zip
-          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
       - name: Play the scenario
-        run: bash examples/flutter/e2e/ios.sh examples/flutter/build/ios/iphonesimulator/Runner.app e2e/test-results/device-flutter
+        run: bash e2e/apps/ci-ios.sh examples/flutter/build/ios/iphonesimulator/Runner.app flutter
       - name: Check what arrived
         if: ${{ !cancelled() }}
         working-directory: e2e
