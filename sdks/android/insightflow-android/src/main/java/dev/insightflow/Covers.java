@@ -1,6 +1,8 @@
 package dev.insightflow;
 
 import android.graphics.Rect;
+import android.graphics.RectF;
+import android.os.Build;
 import android.view.SurfaceView;
 import android.view.TextureView;
 import android.view.View;
@@ -100,7 +102,28 @@ final class Covers {
 
   private void cover(View view, Set<Rect> areas) {
     Rect visible = new Rect();
-    if (view.getGlobalVisibleRect(visible)) put(areas, visible, fromViews);
+    if (visiblePart(view, visible)) put(areas, visible, fromViews);
+  }
+
+  /**
+   * The part of a view that can be seen, in its window. Before Android 7 the system cut it down to the parent even where
+   * the parent lets its children stick out, and what stuck out would have stayed uncovered.
+   */
+  private static boolean visiblePart(View view, Rect part) {
+    if (Build.VERSION.SDK_INT >= 24) return view.getGlobalVisibleRect(part);
+    RectF area = new RectF(0, 0, view.getWidth(), view.getHeight());
+    View child = view;
+    while (child.getParent() instanceof ViewGroup) {
+      ViewGroup group = (ViewGroup) child.getParent();
+      if (!child.getMatrix().isIdentity()) child.getMatrix().mapRect(area);
+      area.offset(child.getLeft() - group.getScrollX(), child.getTop() - group.getScrollY());
+      // What is in a group ends at the group's edges only if the group's own parent clips its children.
+      boolean cut = !(group.getParent() instanceof ViewGroup) || ((ViewGroup) group.getParent()).getClipChildren();
+      if (cut && !area.intersect(0, 0, group.getWidth(), group.getHeight())) return false;
+      child = group;
+    }
+    area.roundOut(part);
+    return !part.isEmpty();
   }
 
   private static void put(Set<Rect> areas, Rect area, int down) {

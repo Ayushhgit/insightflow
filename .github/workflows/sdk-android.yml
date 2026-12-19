@@ -18,6 +18,8 @@ jobs:
     name: Library
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      hosted: ${{ steps.hosted.outcome }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/server
@@ -32,15 +34,14 @@ jobs:
           ./gradlew :insightflow-android:publishReleasePublicationToServerRepository
           ls -l ../../app/public/maven/io/github/ayushhgit/insightflow-android/*/
         working-directory: sdks/android
-      - name: Check that app/public/maven holds this library
+      - name: Compare with the library in app/public/maven
+        id: hosted
+        continue-on-error: true # the job "hosted" says so, and the tests on devices run meanwhile
         run: |
           # The time of publishing is in maven-metadata.xml; everything else is the same for the same sources.
           changed=$(git status --porcelain -- app/public/maven ':(exclude)*maven-metadata.xml*')
-          if [ -n "$changed" ]; then
-            echo "$changed"
-            echo "::error::app/public/maven is not what these sources build. Commit the one from this run's artifact \"library\"."
-            exit 1
-          fi
+          echo "$changed"
+          test -z "$changed"
       - name: Build an app that gets the library from the server
         run: |
           ./gradlew -p consumer assembleRelease -Pmaven=http://127.0.0.1:5190/maven
@@ -53,6 +54,16 @@ jobs:
           path: |
             app/public/maven/
             sdks/android/insightflow-android/build/reports/
+
+  hosted:
+    name: The library in app/public/maven is out of date
+    needs: library
+    if: needs.library.outputs.hosted == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::app/public/maven is not what these sources build. Commit the one from this run's artifact \"library\"."
+          exit 1
 
   scenario:
     name: Corner Shop, API ${{ matrix.api }}

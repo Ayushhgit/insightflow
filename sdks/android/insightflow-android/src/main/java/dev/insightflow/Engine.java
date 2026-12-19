@@ -6,6 +6,7 @@ import android.content.res.Resources;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import dev.insightflow.Gate.Phase;
 import java.io.File;
 import java.util.HashMap;
@@ -409,9 +410,13 @@ final class Engine implements Camera.Result, Uploader.Link, Tracker.Out {
     }, CRASH_WAIT_MS);
     Event crash = gate.isOpen() ? tracker.crash(at, report) : null;
     if (crash != null) Disk.append(crashes(), crash.line());
-    // An app that crashes at every start would never get to say so, if what is on its way couldn't arrive.
-    http.finish(LAST_UPLOAD_MS);
-    worker.finish(() -> {}, LAST_UPLOAD_MS);
+    // An app that crashes at every start would never get to say so, if what is on its way couldn't arrive. Twice, because
+    // that can be the question for the project's settings, and the report only follows the answer.
+    long until = SystemClock.uptimeMillis() + LAST_UPLOAD_MS;
+    for (int i = 0; i < 2; i++) {
+      http.finish(until - SystemClock.uptimeMillis());
+      worker.finish(() -> {}, until - SystemClock.uptimeMillis());
+    }
   }
 
   private void size(int width, int height) {

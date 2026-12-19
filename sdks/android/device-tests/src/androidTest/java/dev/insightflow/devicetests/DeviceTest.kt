@@ -543,7 +543,12 @@ class DeviceTest {
 
     @Test
     fun aCrashAtLaunchIsReportedByTheNextLaunch() {
-        File(storage(""), "state").delete() // so that the first launch doesn't know the project's settings yet
+        // The first launch must not know the project's settings yet. This process keeps them too, and may be writing them
+        // right now; a launch that found them later would find this process's visitor with them, and begin a new visit.
+        InsightFlow.flush()
+        SystemClock.sleep(3000)
+        File(storage(""), "state").delete()
+        storage("-${Phone.app.packageName}-launch").deleteRecursively()
         fun crashes() = server.events.filter { "Broken at launch" in it.toString() }
         launch(crash = true)
         launch(crash = true)
