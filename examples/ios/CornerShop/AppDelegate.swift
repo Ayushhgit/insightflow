@@ -27,4 +27,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
         self.window = window
     }
+
+    /// cornershop://offers/may leads to the drinks on offer, which is all of them.
+    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+        (window?.rootViewController as? UINavigationController)?.popToRootViewController(animated: false)
+    }
 }

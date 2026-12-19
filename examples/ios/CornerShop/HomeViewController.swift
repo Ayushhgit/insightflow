@@ -51,11 +51,20 @@ final class HomeViewController: UITableViewController {
         }
     }
 
+    /// The table makes its header and footer as wide as itself; what is in them keeps its distance from the edges.
     private func framed(_ content: UIView, height: CGFloat) -> UIView {
         let frame = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: height))
-        content.frame = frame.bounds.insetBy(dx: 20, dy: 20)
-        content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        content.translatesAutoresizingMaskIntoConstraints = false
         frame.addSubview(content)
+        let edges = [
+            content.topAnchor.constraint(equalTo: frame.topAnchor, constant: 20),
+            content.bottomAnchor.constraint(equalTo: frame.bottomAnchor, constant: -20),
+            content.leadingAnchor.constraint(equalTo: frame.leadingAnchor, constant: 20),
+            content.trailingAnchor.constraint(equalTo: frame.trailingAnchor, constant: -20),
+        ]
+        // Not quite required: before its first layout the table is not wide enough for them.
+        edges.forEach { $0.priority = UILayoutPriority(999) }
+        NSLayoutConstraint.activate(edges)
         return frame
     }
 

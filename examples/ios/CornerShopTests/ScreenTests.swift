@@ -28,20 +28,29 @@ final class ScreenTests: WindowTestCase {
     private final class ContainerViewController: UIViewController {}
     private struct OfferView: View { var body: some View { Text("Offer") } }
 
+    /// Waits until these screens were reported, and no more: a transition takes its time, more so on a busy machine.
+    private func expect(_ expected: [String], file: StaticString = #filePath, line: UInt = #line) {
+        let end = Date(timeIntervalSinceNow: 20)
+        while screens != expected, Date() < end { wait(0.05) }
+        wait(0.3)
+        XCTAssertEqual(screens, expected, file: file, line: line)
+    }
+
     func testStacksAndSheets() {
         let navigation = UINavigationController(rootViewController: ShopViewController())
         show(navigation)
+        expect(["Shop"])
         navigation.pushViewController(OrderHistoryViewController(), animated: true)
-        wait(1)
+        expect(["Shop", "Order history"])
         navigation.popViewController(animated: true)
-        wait(1)
+        expect(["Shop", "Order history", "Shop"])
         navigation.present(FilterViewController(), animated: true)
-        wait(1)
+        expect(["Shop", "Order history", "Shop", "Filter"])
         navigation.dismiss(animated: true)
-        wait(1)
+        expect(["Shop", "Order history", "Shop", "Filter", "Shop"])
         navigation.present(UIAlertController(title: "Sold out", message: nil, preferredStyle: .alert), animated: false)
         wait(0.5)
-        XCTAssertEqual(screens, ["Shop", "Order history", "Shop", "Filter", "Shop"])
+        expect(["Shop", "Order history", "Shop", "Filter", "Shop"])
     }
 
     func testTabsAndContainers() {
@@ -53,23 +62,23 @@ final class ScreenTests: WindowTestCase {
         inner.didMove(toParent: container)
         tabs.viewControllers = [UINavigationController(rootViewController: ShopViewController()), container]
         show(tabs)
+        expect(["Shop"])
         tabs.selectedIndex = 1
-        wait(0.5)
+        expect(["Shop", "Order history"])
         tabs.selectedIndex = 0
-        wait(0.5)
-        XCTAssertEqual(screens, ["Shop", "Order history", "Shop"])
+        expect(["Shop", "Order history", "Shop"])
     }
 
     func testSwiftUIInUIKit() {
         let navigation = UINavigationController(rootViewController: ShopViewController())
         show(navigation)
+        expect(["Shop"])
         navigation.pushViewController(UIHostingController(rootView: OfferView().insightFlowScreen("Today's offer")), animated: true)
-        wait(1)
+        expect(["Shop", "Today's offer"])
         navigation.popViewController(animated: true)
-        wait(1)
+        expect(["Shop", "Today's offer", "Shop"])
         navigation.pushViewController(UIHostingController(rootView: OfferView()), animated: true)
-        wait(1)
-        XCTAssertEqual(screens, ["Shop", "Today's offer", "Shop", "Offer"])
+        expect(["Shop", "Today's offer", "Shop", "Offer"])
     }
 
     private struct Tour: View {
@@ -88,13 +97,13 @@ final class ScreenTests: WindowTestCase {
     func testScreensOfSwiftUI() {
         var sheet: Binding<Bool>?, step: Binding<Int>?
         show(UIHostingController(rootView: Tour { sheet = $0; step = $1 }))
+        expect(["Step 1"])
         step?.wrappedValue = 2
-        wait(0.5)
+        expect(["Step 1", "Step 2"])
         sheet?.wrappedValue = true
-        wait(1)
+        expect(["Step 1", "Step 2", "Help"])
         sheet?.wrappedValue = false
-        wait(1)
-        XCTAssertEqual(screens, ["Step 1", "Step 2", "Help", "Step 2"])
+        expect(["Step 1", "Step 2", "Help", "Step 2"])
     }
 
     func testNamesGivenByHand() {
@@ -106,10 +115,10 @@ final class ScreenTests: WindowTestCase {
         }
         let navigation = UINavigationController(rootViewController: ShopViewController())
         show(navigation)
+        expect(["Shop"])
         navigation.pushViewController(OrderViewController(), animated: true)
-        wait(1)
+        expect(["Shop", "Order"])
         navigation.popViewController(animated: true)
-        wait(1)
-        XCTAssertEqual(screens, ["Shop", "Order", "Shop"])
+        expect(["Shop", "Order", "Shop"])
     }
 }

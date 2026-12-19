@@ -17,11 +17,14 @@ struct DrawnText {
     }
 
     /// The text at a point, or else all text on the button, card or group there. A row of a list counts as a whole.
-    static func at(_ point: CGPoint, of window: UIWindow, in host: UIView, isRow: Bool) -> DrawnText? {
+    /// `hit` is the view inside `host` that UIKit found at the point.
+    static func at(_ point: CGPoint, of window: UIWindow, in host: UIView, under hit: UIView, isRow: Bool) -> DrawnText? {
         guard let list = displayList(of: host) else { return nil }
-        var search = Search(point: point, window: window)
+        var search = Search(point: point, window: window, scrolls: scrollViews(around: hit, in: host))
         search.look(through: list, from: host.convert(CGPoint.zero, to: window), depth: 0)
-        let texts = search.pieces.filter { $0.kind == .text }
+        // Nothing that a private view covers, also when the finger is beside it.
+        let hidden = UIView.privateFrames(in: window)
+        let texts = search.pieces.filter { text in text.kind == .text && !hidden.contains { $0.intersects(text.frame) } }
 
         if !isRow, let text = texts.last(where: { $0.frame.insetBy(dx: -4, dy: -4).contains(point) }) { return DrawnText([text], text.frame) }
         let largest = 0.4 * window.bounds.size.area
@@ -35,6 +38,17 @@ struct DrawnText {
         if isRow { return DrawnText(texts, host.convert(host.bounds, to: window)) }
         // A finger is wider than the words on a small button.
         return texts.first { $0.frame.insetBy(dx: -16, dy: -16).contains(point) }.flatMap { DrawnText([$0], $0.frame) }
+    }
+
+    /// The scroll views between a view and its host, the outermost first.
+    private static func scrollViews(around view: UIView, in host: UIView) -> [UIScrollView] {
+        var found: [UIScrollView] = []
+        var candidate: UIView? = view
+        while let current = candidate, current !== host {
+            if let scroll = current as? UIScrollView { found.insert(scroll, at: 0) }
+            candidate = current.superview
+        }
+        return found
     }
 
     private init?(_ pieces: [Piece], _ frame: CGRect) {
@@ -79,11 +93,14 @@ private struct Search {
     let point: CGPoint
     let window: UIWindow
     private(set) var pieces: [Piece] = []
+    /// The scroll views around the finger that no part of the list has been matched with yet, the outermost first.
+    private var scrolls: [UIScrollView]
     private var seen = 0
 
-    init(point: CGPoint, window: UIWindow) {
+    init(point: CGPoint, window: UIWindow, scrolls: [UIScrollView]) {
         self.point = point
         self.window = window
+        self.scrolls = scrolls
     }
 
     mutating func look(through list: Inside, from origin: CGPoint, depth: Int) {
@@ -97,9 +114,15 @@ private struct Search {
             if kind == "content" {
                 add(content["value"]?.enumCase, at: frame)
             } else if kind == "effect", let inner = content[".1"] {
+                var start = frame.origin
+                if content[".0"]?.enumCase?.name == "platformGroup" {
+                    // What scrolls is laid out from the corner of its content, and only the scroll view knows where that
+                    // is right now. Without it the texts would be found in the wrong places, so they are left out.
+                    guard frame.contains(point), !scrolls.isEmpty else { continue }
+                    start = scrolls.removeFirst().convert(CGPoint.zero, to: window)
+                }
                 pieces.append(Piece(kind: .group, frame: frame))
-                let container = content[".0"]?.enumCase?.content.value as? UIView
-                look(through: inner, from: container?.convert(CGPoint.zero, to: window) ?? frame.origin, depth: depth + 1)
+                look(through: inner, from: start, depth: depth + 1)
             }
         }
     }

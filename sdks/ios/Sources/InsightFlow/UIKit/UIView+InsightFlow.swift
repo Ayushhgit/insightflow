@@ -33,6 +33,11 @@ extension UIView {
         marked.allObjects.filter { $0.window === window && !$0.isHidden && $0.convert($0.bounds, to: window).contains(point) }
     }
 
+    /// Where the private views of a window are.
+    static func privateFrames(in window: UIWindow) -> [CGRect] {
+        marked.allObjects.filter { $0.window === window && !$0.isHidden }.map { $0.convert($0.bounds, to: window) }
+    }
+
     /// The view itself or the nearest one around it.
     func nearest(_ matches: (UIView) -> Bool) -> UIView? {
         var candidate: UIView? = self

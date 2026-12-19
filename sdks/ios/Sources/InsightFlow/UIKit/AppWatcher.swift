@@ -18,6 +18,8 @@ final class AppWatcher: NSObject {
     private let client: Client
     private let recorder: Recorder
     private let began = ProcessInfo.processInfo.systemUptime
+    /// iOS started the process for some work behind the scenes, a push say. It may wait there for a long time.
+    private let beganInBackground = if_process_in_background()
     /// False when the SDK was started later than the app.
     private var isLaunching = true
     private var touches: TouchWatcher?
@@ -96,13 +98,14 @@ final class AppWatcher: NSObject {
         wasOpened = true
         client.receive(.foreground(cold: isCold))
         guard isCold else { return show(after: nil) }
-        // Started by a push or the like, the process has been waiting in the background: that is not its launch time.
-        let isLaunch = isLaunching && ProcessInfo.processInfo.systemUptime - began < 5
+        // A process that waited in the background has no launch time, unless it was called forward at once.
+        let isLaunch = isLaunching && (!beganInBackground || ProcessInfo.processInfo.systemUptime - began < 5)
         launch = LaunchTimer { [weak self] milliseconds in self?.show(after: isLaunch ? milliseconds : nil) }
     }
 
     /// The first frame is there.
     private func show(after startMs: Int?) {
+        launch?.cancel()
         launch = nil
         guard isInForeground else { return }
         opening = Opening(startMs: startMs)
@@ -132,6 +135,8 @@ final class AppWatcher: NSObject {
         guard isInForeground else { return }
         isInForeground = false
         opening = nil
+        launch?.cancel()
+        launch = nil
         touches?.reset()
         recorder.pause()
         let app = Windows.application

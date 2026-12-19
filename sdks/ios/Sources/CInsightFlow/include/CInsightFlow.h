@@ -32,9 +32,9 @@ void if_crash_uninstall(void);
 // Gives the calling thread a spare stack, so that running out of stack space can be reported too.
 void if_crash_protect_thread(void);
 
-// Notes which libraries are loaded, so that a report can name them. With `only_app` that is just the app itself, which
-// takes no time. Cheap when nothing new was loaded.
-void if_crash_note_images(bool only_app);
+// Notes which libraries are loaded, so that a report can name them. With `only_first` that is the app itself and the few
+// that say why a process died, which takes no time to speak of. Cheap when nothing new was loaded.
+void if_crash_note_images(bool only_first);
 
 // Writes the report of an uncaught Objective-C exception. The abort() that follows does not replace it.
 void if_crash_write_exception(const char *name, const char *reason, const uintptr_t *addresses, int count);

@@ -218,6 +218,10 @@ What the dashboard's project settings switch off stays off, whatever the app say
 - SwiftUI draws its buttons and texts without views, so their taps are named after the text under the finger, and an
   `accessibilityIdentifier` set in SwiftUI is not used. Should a new version of iOS draw differently, those taps lose their
   label until the SDK is updated.
+- The link that starts an app with scenes is always seen. A link that reaches an app without scenes, or one that is
+  running already, is seen when your scene or app delegate has the method iOS calls for it: `scene(_:openURLContexts:)`,
+  `scene(_:continue:)`, `application(_:open:options:)` or `application(_:continue:restorationHandler:)`. In a SwiftUI app
+  that is always so.
 - Crash reports name functions when the app still has its symbols. Otherwise they have addresses and the build's UUID, which
   `atos` and the dSYM turn into lines.
 - A Mac app without Catalyst gets visits, time, custom events and errors. Name its screens with `InsightFlow.screen()` or

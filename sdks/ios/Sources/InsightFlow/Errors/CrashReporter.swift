@@ -2,6 +2,7 @@
 import CInsightFlow
 #endif
 import Foundation
+import MachO
 
 /// What a process left behind when it crashed.
 struct CrashReport: Equatable {
@@ -70,6 +71,9 @@ enum CrashReporter {
     /// The report the last process left, if it crashed.
     static func report(in storage: Storage) -> CrashReport? {
         guard let text = try? String(contentsOf: storage.path(name), encoding: .utf8) else { return nil }
+        // Temporary: what a process that died at launch wrote.
+        NSLog("InsightFlow probe: first image %@", String(cString: _dyld_get_image_name(0)))
+        for line in text.split(separator: "\n") { NSLog("InsightFlow probe: %@", String(line)) }
         if_crash_note_images(false)
         return parse(text)
     }

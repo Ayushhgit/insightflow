@@ -23,7 +23,7 @@ struct TapTarget {
         }
         let cell = hit.nearest(TapTarget.isCell)
         if let host = hit.nearest({ $0 is UIControl || TapTarget.isInput($0) || DrawnText.isHost($0) }), DrawnText.isHost(host) {
-            let drawn = privateViews.isEmpty ? DrawnText.at(point, of: window, in: host, isRow: cell != nil) : nil
+            let drawn = privateViews.isEmpty ? DrawnText.at(point, of: window, in: host, under: hit, isRow: cell != nil) : nil
             let view = cell ?? hit
             type = cell == nil ? "View" : "Cell"
             id = cell?.accessibilityIdentifier
@@ -76,13 +76,24 @@ struct TapTarget {
 
     private static func label(of view: UIView, at point: CGPoint) -> String? {
         if isInput(view) { return (view as? UITextField)?.placeholder }
+        if let segments = view as? UISegmentedControl { return title(of: segments, at: point) }
         // Where several things are written, only what is under the finger counts.
-        let isWhole = isCell(view) || view is UIControl && !(view is UISegmentedControl)
-        let words = isWhole ? texts(in: view).joined(separator: " ") : text(at: point, in: view)
+        let words = isCell(view) || view is UIControl ? texts(in: view).joined(separator: " ") : text(at: point, in: view)
         if let words = words, !words.isEmpty { return words }
         // Made by UIKit, the label of a view can repeat what was typed into a field in it.
         if contains(view, isInput) { return nil }
         return view.accessibilityLabel ?? (contains(view, isBackArrow) ? "Back" : nil)
+    }
+
+    /// The title of the segment under the finger. How a segmented control is built differs between versions of iOS, so
+    /// this goes by its public side: segments are equally wide unless the app says otherwise.
+    private static func title(of control: UISegmentedControl, at point: CGPoint) -> String? {
+        let count = control.numberOfSegments
+        let isEven = !control.apportionsSegmentWidthsByContent && (0..<count).allSatisfy { control.widthForSegment(at: $0) == 0 }
+        guard count > 0, isEven, control.bounds.width > 0 else { return nil }
+        let place = min(count - 1, max(0, Int(point.x / control.bounds.width * CGFloat(count))))
+        let isMirrored = control.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        return control.titleForSegment(at: isMirrored ? count - 1 - place : place)
     }
 
     /// The texts people see in a view, in the order it has them.

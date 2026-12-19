@@ -8,6 +8,7 @@ final class Client {
     private static let settingsLife: Int64 = 24 * 60 * 60_000
     private static let tickInterval = 15.0
     private static let maxHeld = 500
+    private static let shortWait: Int64 = 60_000
     private static let consentFile = "consent.json"
 
     private enum Phase {
@@ -65,7 +66,8 @@ final class Client {
     private var device = DeviceInfo()
 
     /// What the user interface shows, whatever the phase: a visit that begins when consent is given starts from here.
-    private var isInForeground = false
+    /// `foreground`: since when the app is in front; nil in the background.
+    private var foreground: Moment?
     private var screen: Screen?
     private var window: Signal?
     /// Something happened on the screen that was not kept.
@@ -300,13 +302,17 @@ final class Client {
         for call in calls { take(call.signal, at: call.at) }
     }
 
-    /// While tracking may not run, only the app's own calls are kept. The visit then begins with what is on display.
+    /// While tracking may not run, only the app's own calls are kept. The visit then begins with what is on display: when
+    /// the app came to the front if that was a moment ago, and now after a long wait. A question about consent can stay
+    /// on the screen for hours, and that is no time with the app. Calls from before the visit join it at its beginning.
     private func catchUp() {
         isBehind = false
         let now = clock()
-        var signals = [window, screen.map { Signal.screen($0) }].compactMap { $0 } + held.map { $0.signal }
-        if isInForeground { signals += [.foreground(cold: true), .opened(startMs: nil)] }
-        held = signals.map { ($0, now) }
+        let begin = foreground.map { now.ms - $0.ms < Client.shortWait ? $0 : now } ?? now
+        let shown = [window, screen.map { Signal.screen($0) }].compactMap { $0 }
+        var signals = shown.map { (signal: $0, at: begin) } + held.map { (signal: $0.signal, at: $0.at.ms < begin.ms ? begin : $0.at) }
+        if foreground != nil { signals += [(signal: Signal.foreground(cold: true), at: begin), (signal: Signal.opened(startMs: nil), at: begin)] }
+        held = signals
     }
 
     private func enter(_ next: Phase) {
@@ -382,11 +388,11 @@ final class Client {
     // MARK: Signals
 
     private func take(_ signal: Signal, at now: Moment) {
-        remember(signal)
+        remember(signal, at: now)
         switch phase {
         case .running:
             handle(signal, at: now)
-        case .locked where isInForeground:
+        case .locked where foreground != nil:
             prepare()
         case .idle, .asking:
             if held.count < Client.maxHeld { held.append((signal, now)) }
@@ -397,10 +403,10 @@ final class Client {
         }
     }
 
-    private func remember(_ signal: Signal) {
+    private func remember(_ signal: Signal, at now: Moment) {
         switch signal {
-        case .foreground: isInForeground = true
-        case .background: isInForeground = false
+        case .foreground: foreground = now
+        case .background: foreground = nil
         case .screen(let screen): self.screen = screen
         case .window: window = signal
         default: break

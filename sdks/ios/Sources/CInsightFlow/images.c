@@ -40,18 +40,24 @@ static const char *last_part(const char *path) {
   return slash ? slash + 1 : path;
 }
 
-static void note_words(const struct mach_header_64 *header, const char *name) {
+static int speaker(const char *name) {
   for (int i = 0; i < SPEAKERS; i++) {
-    if (strcmp(name, speakers[i]) != 0) continue;
-    unsigned long size = 0;
-    const void *section = getsectiondata(header, "__DATA", "__crash_info", &size);
-    if (!section) section = getsectiondata(header, "__DATA_DIRTY", "__crash_info", &size);
-    if (section && size >= sizeof(words_t)) atomic_store(&words[i], (const words_t *)section);
+    if (strcmp(name, speakers[i]) == 0) return i;
   }
+  return -1;
+}
+
+static void note_words(const struct mach_header_64 *header, const char *name) {
+  int i = speaker(name);
+  if (i < 0) return;
+  unsigned long size = 0;
+  const void *section = getsectiondata(header, "__DATA", "__crash_info", &size);
+  if (!section) section = getsectiondata(header, "__DATA_DIRTY", "__crash_info", &size);
+  if (section && size >= sizeof(words_t)) atomic_store(&words[i], (const words_t *)section);
 }
 
 static bool read_image(const struct mach_header_64 *header, const char *path, image_t *image) {
-  if (!header || !path || header->magic != MH_MAGIC_64) return false;
+  if (!header || header->magic != MH_MAGIC_64) return false;
   image->start = (uintptr_t)header;
   image->name = last_part(path);
   uintptr_t cursor = (uintptr_t)(header + 1);
@@ -69,23 +75,32 @@ static bool read_image(const struct mach_header_64 *header, const char *path, im
   return image->end > image->start;
 }
 
-static void note_images(uint32_t total) {
-  if (total <= noted) return;
+// What a report on a crash in the first moments cannot do without: the code of the app, which is the first image and
+// whatever else is in its bundle, and the libraries that say why a process died. Their names are quickly gone through.
+static bool is_needed_first(uint32_t index, const char *path) {
+  return index == 0 || strstr(path, ".app/") != NULL || speaker(last_part(path)) >= 0;
+}
+
+static void note_images(bool only_first) {
+  uint32_t total = _dyld_image_count();
+  if (only_first ? atomic_load(&table) != NULL : total <= noted) return;
   table_t *next = calloc(1, sizeof(table_t) + total * sizeof(image_t));
   if (!next) return;
   for (uint32_t i = 0; i < total; i++) {
-    if (read_image((const struct mach_header_64 *)_dyld_get_image_header(i), _dyld_get_image_name(i), &next->images[next->count])) next->count++;
+    const char *path = _dyld_get_image_name(i);
+    if (!path || (only_first && !is_needed_first(i, path))) continue;
+    if (read_image((const struct mach_header_64 *)_dyld_get_image_header(i), path, &next->images[next->count])) next->count++;
   }
-  noted = total;
+  if (!only_first) noted = total;
   table_t *previous = atomic_exchange(&table, next);
   free(retired);
   retired = previous;
 }
 
-void if_crash_note_images(bool only_app) {
+void if_crash_note_images(bool only_first) {
   // Whoever comes second can do without.
   if (atomic_flag_test_and_set(&noting)) return;
-  note_images(only_app ? 1 : _dyld_image_count()); // the app is the first image
+  note_images(only_first);
   atomic_flag_clear(&noting);
 }
 

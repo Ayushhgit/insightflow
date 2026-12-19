@@ -178,9 +178,45 @@ final class TapTargetTests: WindowTestCase {
         return labels
     }
 
+    /// Temporary: how SwiftUI builds a scroll view on this version of iOS.
+    private func describe(_ host: UIView, at point: CGPoint) {
+        var view = window.hitTest(point, with: nil)
+        while let current = view {
+            let offset = (current as? UIScrollView).map { " offset \($0.contentOffset)" } ?? ""
+            print("InsightFlow probe: view \(NSStringFromClass(type(of: current))) \(current.convert(current.bounds, to: window))\(offset)")
+            view = current.superview
+        }
+        func part(_ value: Any?, _ name: String) -> Any? {
+            guard let value = value else { return nil }
+            var mirror: Mirror? = Mirror(reflecting: value)
+            if mirror?.displayStyle == .optional, let some = mirror?.children.first?.value { mirror = Mirror(reflecting: some) }
+            while let current = mirror {
+                if let child = current.children.first(where: { $0.label == name }) { return child.value }
+                mirror = current.superclassMirror
+            }
+            return nil
+        }
+        var list: Any?
+        let owners: [Any?] = [part(part(host, "_base"), "viewGraph"), part(host, "_base"), host]
+        for owner in owners where list == nil { list = part(part(part(owner, "renderer"), "renderer"), "lastList") }
+        guard let items = part(list, "items") else { return print("InsightFlow probe: no list") }
+        for item in Mirror(reflecting: items).children {
+            guard let value = part(item.value, "value"), let kind = Mirror(reflecting: value).children.first else { continue }
+            var line = "InsightFlow probe: item \(String(describing: part(item.value, "frame"))) \(kind.label ?? "?")"
+            if kind.label == "effect", let effect = Mirror(reflecting: kind.value).children.first?.value,
+               let payload = Mirror(reflecting: effect).children.first {
+                let inner = payload.value as? UIView
+                line += " \(payload.label ?? "?") of type \(type(of: payload.value)), a view: \(inner != nil), in the window: \(inner?.window != nil)"
+                line += ", at \(String(describing: inner?.convert(CGPoint.zero, to: window))) in \(inner?.superview.map { NSStringFromClass(type(of: $0)) } ?? "-")"
+            }
+            print(line)
+        }
+    }
+
     func testWhatSwiftUIDrew() throws {
         let host = UIHostingController(rootView: Shop())
         show(host)
+        describe(host.view, at: CGPoint(x: 60, y: window.safeAreaInsets.top + 100))
         XCTAssertEqual(host.view.accessibilityElements?.count ?? 0, 0, "nothing to read there without VoiceOver")
         let start = Date()
         let found = try labels(x: 60)

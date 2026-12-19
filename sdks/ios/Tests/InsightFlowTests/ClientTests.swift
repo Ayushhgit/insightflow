@@ -143,6 +143,25 @@ final class ClientTests: XCTestCase {
         for event in events(1) { XCTAssertGreaterThanOrEqual(event["t"] as? Int64 ?? 0, asked) }
     }
 
+    func testAShortWaitForConsentKeepsTheTimes() {
+        let client = launch { $0.requireConsent = true }
+        client.receive(.track(name: "early", .none))
+        let opened = Moment.now().ms
+        open(client)
+        later = 10
+        client.receive(.track(name: "late", .none))
+        later = 20
+        client.setConsent(true)
+        settle(client)
+        answer(client)
+        client.flush()
+        settle(client)
+        XCTAssertEqual(names(1), ["$app_open", "$pageview", "early", "late"])
+        // In steps of five seconds: the machine that runs this may be slow.
+        let steps = events(1).map { (($0["t"] as? Int64 ?? 0) - opened + 2500) / 5000 }
+        XCTAssertEqual(steps, [0, 0, 0, 2], "the visit began when the app was opened, and a later call keeps its time")
+    }
+
     func testProjectCanRequireConsent() {
         let client = launch()
         open(client)
