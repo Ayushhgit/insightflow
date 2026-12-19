@@ -174,7 +174,8 @@ describe("install steps", () => {
   const input = { publicKey: "if_abcdefghijklmnopqrstuvwx", origin: "https://insights.example.com", appId: "com.example.shop" };
 
   it("gives every framework steps with the project's own key and server", () => {
-    expect(FRAMEWORKS.map((f) => f.id)).toEqual(["react-native", "flutter", "android", "ios", "web", "other"]);
+    // Native Android and iOS are offered once their SDKs are out.
+    expect(FRAMEWORKS.map((f) => f.id)).toEqual(["react-native", "flutter", "web", "other"]);
     for (const f of FRAMEWORKS) {
       const text = JSON.stringify(f.steps(input));
       expect(text, f.id).toContain(input.publicKey);

@@ -94,7 +94,7 @@ No API key, account or environment variable is needed.
 
 ${FRAMEWORKS.map((f) => section(f, p)).join("\n\n")}
 
-   Kotlin Multiplatform and similar: use the Android SDK in the Android app and the iOS SDK in the iOS app.
+   Native Android or iOS (Kotlin, Java, Swift, Objective-C, Kotlin Multiplatform): their SDKs are not out yet; follow "Anything else" for now.
 
 3. Check what could go wrong:
    - Screen names: they must be names, not data. "Order" is right, "Order 8231" is wrong. If the SDK can't name the screens of this app on its own, report them by hand where they open.

@@ -8,8 +8,7 @@ The dashboard shows the steps for your project with its key filled in, when you 
 | A website | [the script tag](#script-tag) or [the npm package](#npm) |
 | A React Native app, with or without Expo | [@insightflow/react-native](../sdks/react-native) |
 | A Flutter app | [insightflow for Flutter](../sdks/flutter) |
-| A native Android app | [insightflow-android](../sdks/android) |
-| A native iOS app | [InsightFlow for Swift](../sdks/ios) |
+| A native Android or iOS app | coming soon; until then, [the protocol](app-protocol.md) |
 | Electron, Tauri, Capacitor, Ionic, Cordova, or your own pages in a WebView | [the web tracker](#apps-built-with-web-technology) |
 | Anything else that can send an HTTP request | [the protocol](app-protocol.md), with a [small client to copy](../examples/any-language/insightflow.mjs) |
 
