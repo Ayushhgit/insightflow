@@ -46,6 +46,8 @@ export interface DeviceInfo {
   ck?: 0 | 1;
   /** In an app on a phone or tablet: which of the two. */
   ff?: "phone" | "tablet";
+  /** Manufacturer, from an app's device plugin. */
+  mf?: string;
 }
 
 interface UAData {
@@ -108,6 +110,36 @@ export function collectDevice(withGpu: boolean): DeviceInfo {
     /* old browser */
   }
   return d;
+}
+
+interface DevicePlugins {
+  /** @capacitor/device */
+  Capacitor?: { Plugins?: { Device?: { getInfo?: () => Promise<Record<string, unknown>> } } };
+  /** cordova-plugin-device */
+  device?: Record<string, unknown>;
+}
+
+const text = (v: unknown, max: number) => (typeof v === "string" && v && v !== "unknown" ? v.slice(0, max) : undefined);
+
+/**
+ * In a Capacitor or Cordova app with the device plugin: the system's real version (web views stopped telling it with
+ * iOS 26), the model and its maker. Not the device's name, which is often the owner's. Resolves {} without the plugin.
+ */
+export async function collectAppHints(): Promise<DeviceInfo> {
+  const w = window as unknown as DevicePlugins;
+  try {
+    const getInfo = w.Capacitor?.Plugins?.Device?.getInfo;
+    const info = getInfo ? await getInfo() : w.device;
+    const out: DeviceInfo = {};
+    if (!info || typeof info !== "object") return out;
+    const [osv, mdl, mf] = [text(info.osVersion ?? info.version, 40), text(info.model, 80), text(info.manufacturer, 60)];
+    if (osv) out.osv = osv;
+    if (mdl) out.mdl = mdl;
+    if (mf) out.mf = mf;
+    return out;
+  } catch {
+    return {};
+  }
 }
 
 /** Chromium client hints: phone model, OS version, architecture, full browser version. Resolves {} elsewhere. */

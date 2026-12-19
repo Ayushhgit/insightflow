@@ -1,4 +1,4 @@
-import { collectDevice, collectHints, type DeviceInfo } from "./device";
+import { collectAppHints, collectDevice, collectHints, type DeviceInfo } from "./device";
 import { addressOf, firstPaint, hidePaths, pagePath, pageUrl, setUpPage, type AppInfo } from "./page";
 import { VERSION } from "./version";
 import { onCLS, onFCP, onINP, onLCP, onTTFB, type Metric } from "web-vitals";
@@ -180,7 +180,8 @@ export class Tracker {
     if (app?.pl === "android" || app?.pl === "ios") device.ff = Math.min(screen.width, screen.height) >= 600 ? "tablet" : "phone";
     const later = () => {
       Object.assign(device, collectDevice(true));
-      void collectHints().then((h) => Object.assign(device, h));
+      // What an app's device plugin says beats the browser's hints.
+      void Promise.all([collectHints(), app ? collectAppHints() : {}]).then(([h, a]) => Object.assign(device, h, a));
     };
     const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     if (ric) ric(later, { timeout: 3000 });

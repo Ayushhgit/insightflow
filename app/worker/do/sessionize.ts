@@ -93,10 +93,18 @@ function pvIndex(st: OpenSessionState, ev: CleanEvent): number {
   return st.rec.pv.length - 1;
 }
 
-function smallProps(p: Props | null): Props | null {
+/**
+ * Properties as the session log keeps them. Too big, they lose their stack first (an error keeps its message and place),
+ * then long texts are shortened; only what still does not fit is replaced by a marker.
+ */
+export function smallProps(p: Props | null): Props | null {
   if (!p) return null;
-  const s = JSON.stringify(p);
-  return s.length <= PROPS_LOG_BYTES ? p : { _truncated: true };
+  const fits = (x: Props) => JSON.stringify(x).length <= PROPS_LOG_BYTES;
+  if (fits(p)) return p;
+  const { stack: _stack, ...rest } = p as Props & { stack?: unknown };
+  if (fits(rest)) return { ...rest, _truncated: true };
+  const short = Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, typeof v === "string" && v.length > 200 ? `${v.slice(0, 200)}…` : v]));
+  return fits(short) ? { ...short, _truncated: true } : { _truncated: true };
 }
 
 /** Applies one event. Returns false for duplicates. */

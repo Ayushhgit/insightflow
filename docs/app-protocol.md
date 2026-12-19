@@ -47,7 +47,8 @@ JSON may also span several lines.
 name, `v` app version, `b` build number, `fw` framework (`react-native`, `flutter`, `android`, `ios`, `electron`,
 `tauri`, `capacitor`, `cordova`, or any short name), `sdk` SDK version, `in` installer package or store.
 
-`d` (all optional, first value seen per session wins): `mf` manufacturer, `mdl` model, `osv` OS version, `api` Android API
+`d` (all optional, first value seen per session wins): `mf` manufacturer, `mdl` model (an Apple identifier such as
+`iPhone16,1` is shown by its name), `osv` OS version, `api` Android API
 level, `ff` form factor (`phone`, `tablet`, `desktop`, `tv`), `sc` screen `"412x915"` in logical px, `vp` window size, `dpr`
 pixel ratio, `fsz` font scale, `cd` colour depth, `cpu` cores, `mem` RAM in GB, `arch` CPU architecture, `gpu`, `gv`, `tp` touch
 points, `ln` locale, `lns` preferred locales (comma separated), `tz`, `cs` `dark` or `light`, `rm` 1 when reduced motion is on, `net`
