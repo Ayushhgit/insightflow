@@ -26,11 +26,11 @@
         {
           "name": "insightflow-android-0.1.0.aar",
           "url": "insightflow-android-0.1.0.aar",
-          "size": 140310,
-          "sha512": "2b11e5bfa33e2d611a9751cbbde49a795dbeab5fc1642af8d3a60ad4cfc72b0604e5feac9b15592ca5e83fa8da59888ba4249edfd360803cfacaea65b27a5c12",
-          "sha256": "dedd577f00ff67921b9ce6bc4cf5b6c4658edc53693f34bc1a5833ae91a7c451",
-          "sha1": "df81b08bbdf0be8c24d2729523cdcef0c551b749",
-          "md5": "2b46fbd5e73f93c45e3a21642f404d0b"
+          "size": 141010,
+          "sha512": "a608773ef3c4a6db35e272d1ee7775e880741744f06f53f66fd9e9d6c427ba74c8dc5c478ce86fe08ab400967351589a5e265710034895f009a9ebb6f6316c2c",
+          "sha256": "b53ab8a2e1588a7a28e9fecc49550495e496d2c88313ce407d68d3b832b7f361",
+          "sha1": "b6c261be3b760f1cc305595a33bca7de95ae12c8",
+          "md5": "f3eacbbee3075308b026d078edb6f45e"
         }
       ]
     },
@@ -46,11 +46,11 @@
         {
           "name": "insightflow-android-0.1.0.aar",
           "url": "insightflow-android-0.1.0.aar",
-          "size": 140310,
-          "sha512": "2b11e5bfa33e2d611a9751cbbde49a795dbeab5fc1642af8d3a60ad4cfc72b0604e5feac9b15592ca5e83fa8da59888ba4249edfd360803cfacaea65b27a5c12",
-          "sha256": "dedd577f00ff67921b9ce6bc4cf5b6c4658edc53693f34bc1a5833ae91a7c451",
-          "sha1": "df81b08bbdf0be8c24d2729523cdcef0c551b749",
-          "md5": "2b46fbd5e73f93c45e3a21642f404d0b"
+          "size": 141010,
+          "sha512": "a608773ef3c4a6db35e272d1ee7775e880741744f06f53f66fd9e9d6c427ba74c8dc5c478ce86fe08ab400967351589a5e265710034895f009a9ebb6f6316c2c",
+          "sha256": "b53ab8a2e1588a7a28e9fecc49550495e496d2c88313ce407d68d3b832b7f361",
+          "sha1": "b6c261be3b760f1cc305595a33bca7de95ae12c8",
+          "md5": "f3eacbbee3075308b026d078edb6f45e"
         }
       ]
     },
@@ -66,11 +66,11 @@
         {
           "name": "insightflow-android-0.1.0-sources.jar",
           "url": "insightflow-android-0.1.0-sources.jar",
-          "size": 80485,
-          "sha512": "7e0ac9e723b457f5991cb8ea9c12f865dc6d19696545b13b906834b6b06a57cad98bb3b93cb00a83e0c392dc3f3c5161b9e1412753a0fc2a9457ca2de9ffc278",
-          "sha256": "0db99e255fd965405701f9f57a358bb61f3961dd4698f3c1c191af684f0995e9",
-          "sha1": "86b4a4036271840de369c8fb801ad155a750a276",
-          "md5": "e1fcb187947afe0bfd35d2877e3d73e1"
+          "size": 80984,
+          "sha512": "758256c85b25cfbcc9b01b24b5684c101c495ca860030c4628005e0a61aeb58a6ba9d15210fe8d67de399742d2caf982f8a1afaaa1b1c7a86025e8e09c441dcb",
+          "sha256": "38435975405835ef9ab90f0d2ee3c25d25ec4eece85479c7c1796afd4f4a69ea",
+          "sha1": "adddc4e7ae1daadd861e99f912a159c5c326cfe9",
+          "md5": "71089fa07ad8ed10f8ed0b79faa96b0b"
         }
       ]
     }
