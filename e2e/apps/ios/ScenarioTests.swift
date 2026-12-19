@@ -86,10 +86,13 @@ final class ScenarioTests: XCTestCase {
 
     private func tap(_ id: String, _ text: String, times: Int = 1) {
         let element = find(id, text)
-        if times > 1 {
+        if times > 1 && app.webViews.count > 0 {
             // Web views turn one gesture of four taps into fewer clicks; pairs of taps arrive one by one.
             for _ in 0..<(times / 2) { element.tap(withNumberOfTaps: 2, numberOfTouches: 1) }
             if times % 2 == 1 { element.tap() }
+        } else if times > 1 {
+            // Native screens see every tap of one gesture, and a double tap as a single press.
+            element.tap(withNumberOfTaps: times, numberOfTouches: 1)
         } else if element.isHittable {
             element.tap()
         } else {
