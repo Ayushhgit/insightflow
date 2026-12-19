@@ -5,6 +5,7 @@
  * "Size guide" four times in frustration, go back, open the cart, type a coupon, check out, sign in, leave the app for
  * a few seconds, come back, hit a bug, then kill the app and open it again.
  */
+import { pbkdf2Sync } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
@@ -42,6 +43,11 @@ const named = (name: string) => log.filter((e) => e.event === name);
 let sessions: SessionRecord[] = [];
 
 test.beforeAll(async () => {
+  // Building an app can take longer than the token from setup.mjs lives: sign in again (same derivation as app/shared/kdf.ts).
+  const password = "pbkdf2-sha256:" + pbkdf2Sync(state.password, `insightflow:v1:${state.email}`, 600_000, 32, "sha256").toString("base64");
+  const signIn = await fetch(`${APP}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: state.email, password }) });
+  if (!signIn.ok) throw new Error(`sign-in → ${signIn.status}`);
+  src.token = ((await signIn.json()) as { access_token: string }).access_token;
   const load = async () => (await src.days(dayOf(state.startedAt), dayOf(Date.now()))).flatMap((d) => d.sessions);
   // The last upload happens when the scenario leaves the app for good, so wait for the second cold start.
   const done = (s: SessionRecord[]) => s.length > 0 && s.reduce((n, x) => n + x.ev.filter((e) => e[1] === "$app_open").length, 0) >= 3;
