@@ -2,6 +2,8 @@
 /// "Tap targets").
 library;
 
+import 'dart:convert';
+
 final RegExp _digit = RegExp(r'\d');
 final RegExp _signIn = RegExp('//[^@/]*@');
 final RegExp _space = RegExp(r'\s+');
@@ -78,6 +80,10 @@ String shorten(String text, int max) {
 /// A copy of [props] that is sure to encode as JSON, whatever the app put in.
 Map<String, Object?> jsonProps(Map<String, Object?>? props) =>
     {for (final MapEntry(:key, :value) in (props ?? const {}).entries) key: _jsonValue(value, 0)};
+
+/// [props], unless they take more than [max] characters as JSON. The server takes 16 KB of properties per event.
+Map<String, Object?> limitProps(Map<String, Object?> props, {int max = 16 * 1024}) =>
+    jsonEncode(props).length > max ? const {'_truncated': true} : props;
 
 Object? _jsonValue(Object? value, int depth) {
   if (value == null || value is bool || value is int || value is String) return value;

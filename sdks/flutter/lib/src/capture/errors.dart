@@ -4,6 +4,27 @@ import 'package:flutter/foundation.dart';
 
 import '../clean.dart';
 
+/// An error of the app, and when it happened.
+class AppError {
+  const AppError(this.props, this.at, {this.isCall = false});
+
+  /// Reads what [toJson] returned. Null when it is damaged.
+  static AppError? fromJson(Object? json) => switch (json) {
+        {'at': final int at, 'call': final bool isCall, 'props': final Map<String, Object?> props} =>
+          AppError(props, at, isCall: isCall),
+        _ => null,
+      };
+
+  /// Properties of the `$exception` event.
+  final Map<String, Object?> props;
+  final int at;
+
+  /// The app reported it itself, so it counts even where uncaught errors are not recorded.
+  final bool isCall;
+
+  Map<String, Object?> toJson() => {'at': at, 'call': isCall, 'props': props};
+}
+
 /// Hears of errors nobody caught, and passes them on to whoever listened before.
 class Errors {
   Errors({required this.now, required this.onError});

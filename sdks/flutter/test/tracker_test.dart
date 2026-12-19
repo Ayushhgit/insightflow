@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ui' show Size;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:insightflow/src/capture/errors.dart';
 import 'package:insightflow/src/identity.dart';
 import 'package:insightflow/src/options.dart';
 import 'package:insightflow/src/outbox.dart';
@@ -228,6 +229,44 @@ void main() {
     expect(it.events.last['s'], isNot(it.events.first['s']));
   });
 
+  test('a launch that ended before the SDK was ready is told with its own times', () {
+    const errors = [
+      AppError({'message': 'no theme', 'fatal': false}, _start + 300),
+      AppError({'message': 'handled'}, _start + 100, isCall: true),
+    ];
+    final it = visit()
+      ..tracker.failedLaunch(_start + 200, errors)
+      ..open(5 * _minute, cold: true)
+      ..screen(_home, 5 * _minute);
+    expect(it.names, [r'$app_open', r'$exception', r'$exception', r'$app_open', r'$pageview']);
+    expect([for (final event in it.events) (event['t']! as int) - _start], [200, 300, 200, 5 * _minute, 5 * _minute]);
+    expect(it.events.first['pr'], {'cold': true});
+    expect(it.sessions.toSet(), hasLength(1), reason: 'the app was opened again within 30 minutes');
+  });
+
+  test('a failed launch of which nothing may be told leaves no visit', () {
+    final unwanted = visit(const InsightFlowOptions(captureErrors: false))
+      ..tracker.failedLaunch(_start, const [AppError({'message': 'no theme'}, _start)]);
+    expect(unwanted.events, isEmpty);
+    expect(unwanted.sessions, isEmpty);
+
+    final own = visit(const InsightFlowOptions(captureErrors: false))
+      ..tracker.failedLaunch(_start, const [AppError({'message': 'handled'}, _start, isCall: true)]);
+    expect(own.names, [r'$app_open', r'$exception'], reason: 'the app asked for this one');
+  });
+
+  test('signing out before the SDK was ready does not lead into the past', () {
+    const opened = 120 * _minute;
+    final it = visit()
+      ..open(opened, cold: true)
+      ..screen(_home, opened)
+      ..reset(0)
+      ..event('searched', opened + 5);
+    expect(it.names, [r'$app_open', r'$pageview', r'$pageleave', r'$app_open', r'$pageview', 'searched']);
+    expect(it.sessions, hasLength(2), reason: 'one for each visitor');
+    expect([for (final event in it.events) event['t']], everyElement(greaterThanOrEqualTo(_start + opened)));
+  });
+
   test('the app decides which events leave the device', () {
     final it = visit(
       InsightFlowOptions(
@@ -236,15 +275,17 @@ void main() {
           if (event.name == 'broken') throw StateError('in the app');
           if (event.name == 'dropped') return null;
           if (event.name == 'changed') event.props = {'kept': event.props['kept']};
+          if (event.name == 'moved') return InsightFlowEvent('moved', url: event.url, timestamp: 0, props: const {});
           return event;
         },
       ),
     )..open(0, cold: true);
-    for (final name in ['secret', 'secret_santa', 'debug_x', 'broken', 'dropped', 'changed']) {
+    for (final name in ['secret', 'secret_santa', 'debug_x', 'broken', 'dropped', 'changed', 'moved']) {
       it.event(name, 1, const {'kept': 1, 'private': 2});
     }
-    expect(it.names, [r'$app_open', 'secret_santa', 'broken', 'changed']);
+    expect(it.names, [r'$app_open', 'secret_santa', 'broken', 'changed', 'moved']);
     expect(it.props('changed'), {'kept': 1});
+    expect(it.events.last['t'], _start + 1, reason: 'an event cannot be moved in time');
   });
 
   test('properties that the server would refuse are left out', () {

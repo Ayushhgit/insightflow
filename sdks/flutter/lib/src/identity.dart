@@ -76,7 +76,9 @@ class Identity {
   /// True when activity at [at] would start a new session.
   bool hasExpired(int at) {
     final session = _session;
-    return session == null || at - session.lastActive >= idleMs || at - session.start >= _maxSessionMs;
+    if (session == null) return true;
+    // A clock that was set back must not make the session last until it has caught up.
+    return (at - session.lastActive).abs() >= idleMs || at - session.start >= _maxSessionMs;
   }
 
   /// Notes activity at [at]. Returns true when that started a new session.

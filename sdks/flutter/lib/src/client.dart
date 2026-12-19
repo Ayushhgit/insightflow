@@ -15,6 +15,7 @@ import 'capture/tap_target.dart';
 import 'clean.dart';
 import 'device/about.dart';
 import 'device/platform.dart';
+import 'early_errors.dart';
 import 'identity.dart';
 import 'ids.dart';
 import 'launch.dart';
@@ -26,6 +27,9 @@ import 'replay/recorder.dart';
 import 'settings.dart';
 import 'store.dart';
 import 'tracker.dart';
+
+/// Something that waits for the tracker. [isCall]: the app asked for it, so it is kept while consent is missing, too.
+typedef _Queued = ({void Function(Tracker tracker) run, bool isCall});
 
 enum _Phase {
   /// `start` has not been called.
@@ -59,6 +63,9 @@ class Client with WidgetsBindingObserver {
   static const int _maxRecordedBytes = 8 * 1024 * 1024;
   static const int _linkMaxAgeMs = 10 * 1000;
 
+  /// Consent that takes longer than this is no longer part of opening the app.
+  static const int _longWaitMs = 60 * 1000;
+
   final http.Client? _http;
 
   /// Milliseconds since the epoch.
@@ -76,13 +83,15 @@ class Client with WidgetsBindingObserver {
   late Launch _launch;
   _Phase _phase = _Phase.idle;
 
-  /// What the app did before the SDK was ready.
-  final List<void Function(Tracker tracker)> _queued = [];
+  /// What happened before the SDK was ready.
+  final List<_Queued> _queued = [];
 
   bool? _consent;
+  Future<Store>? _opening;
   Store? _store;
+  late EarlyErrors _early;
+  late Project _project;
   About? _about;
-  Project? _project;
   Outbox? _outbox;
   Tracker? _tracker;
 
@@ -95,15 +104,7 @@ class Client with WidgetsBindingObserver {
 
   final Camera _camera = Camera();
 
-  late final Errors errors = Errors(
-    now: _now,
-    onError: (props, at) {
-      _do((tracker) {
-        if (tracker.settings.captureErrors) tracker.event(r'$exception', at, props);
-      });
-      _save(); // before anything else can go wrong
-    },
-  );
+  late final Errors errors = Errors(now: _now, onError: (props, at) => _onError(AppError(props, at)));
 
   late final Screens screens = Screens(
     now: _now,
@@ -144,52 +145,81 @@ class Client with WidgetsBindingObserver {
   void start({required String projectId, required String apiHost, required InsightFlowOptions options}) => _safely(() {
         if (_phase != _Phase.idle || (inFlutterTest && !worksInTests)) return;
         _options = options;
-        _phase = _Phase.starting;
         _projectKey = projectId;
         _api = Api(apiHost, client: _http);
         _launch = Launch(now: _now);
+        _phase = _Phase.starting;
         WidgetsFlutterBinding.ensureInitialized().addObserver(this);
         if (options.captureErrors) errors.listen();
         // Nothing more until the app is on the screen: that must not have to wait.
         _launch.begin(() {
+          if (_phase != _Phase.starting) return; // consent was refused already
           if (options.captureErrors) errors.listen(); // the app may have set its own handlers since
           unawaited(_load());
         });
       });
 
-  Future<void> _load() async {
-    try {
-      final store = _store ??= await Store.open();
-      final about = _about ??= await About.read();
-      final project = _project ??= Project(_projectKey, _api, store, _now);
+  /// Opens what is on the device, for whoever needs it first.
+  Future<Store> _open() async {
+    final store = await (_opening ??= Store.open());
+    if (_store == null) {
+      _store = store;
+      _early = EarlyErrors(store);
+      _project = Project(_projectKey, _api, store, _now);
       final saved = store.read(Store.consent);
       _consent ??= saved == null ? null : saved == '1';
-      if (_consent == false) return _refuse(store, isNews: saved != '0');
-      if (_options.requireConsent && _consent != true) return _wait();
+      if (_consent == true && saved != '1') unawaited(store.write(Store.consent, '1'));
+    }
+    return store;
+  }
 
-      final fromServer = await project.load();
+  Future<void> _load() async {
+    try {
+      final store = await _open();
+      if (_consent == false) return _refuse(store);
+      final about = _about ??= await About.read();
+      if (_options.requireConsent && _consent != true) return _wait(store);
+
+      final fromServer = await _project.load();
       if (_consent == false) return _refuse(store);
       if (fromServer == null) return _turnOff('there is no project with this key');
       final settings = Settings(_options, fromServer);
-      if (settings.requireConsent && _consent != true) return _wait();
-      if (_phase == _Phase.starting || _phase == _Phase.waiting) _track(store, about, project, settings);
+      if (settings.requireConsent && _consent != true) return _wait(store);
+      _project.save();
+      if (_phase == _Phase.starting || _phase == _Phase.waiting) _track(store, about, settings);
     } catch (error) {
       _turnOff('could not start: $error');
     }
   }
 
-  void _wait() {
+  /// Consent is missing. Until it is given, only what the app itself asks for is remembered, and not on the device.
+  void _wait(Store store) {
     _log('waiting for consent');
     _phase = _Phase.waiting;
+    _queued.removeWhere((call) => !call.isCall);
+    _early.forget();
+    _project.forget();
+    unawaited(store.delete(Store.queue));
   }
 
-  void _track(Store store, About about, Project project, Settings settings) {
-    final identity = Identity(store, now: _now(), idleMs: _options.sessionTimeoutMinutes * 60 * 1000);
+  void _track(Store store, About about, Settings settings) {
+    final now = _now();
+    final hasWaited = _phase == _Phase.waiting;
+    // A visit that had to wait long for consent begins when it is given.
+    final openedAt = hasWaited && now - _launch.openedAt > _longWaitMs ? now : _launch.openedAt;
+    final failed = [
+      for (final launch in _early.earlier)
+        // The server takes nothing older. Later than now is only possible when the clock was set back.
+        if (launch.at <= openedAt && openedAt - launch.at < Outbox.maxAgeMs) launch,
+    ];
+    final identity = Identity(
+      store,
+      now: failed.firstOrNull?.at ?? openedAt,
+      idleMs: _options.sessionTimeoutMinutes * 60 * 1000,
+    );
     if (unitOf(identity.visitorId) >= settings.sampleRate) return _turnOff('this install is not in the sample');
-    if (_consent == true) unawaited(store.write(Store.consent, '1'));
-    project.save();
     final outbox = _outbox = Outbox(
-      post: _api.post,
+      post: _post,
       head: _head,
       now: _now,
       onReply: (reply) => _safely(() => _onReply(reply)),
@@ -206,18 +236,18 @@ class Client with WidgetsBindingObserver {
       onSession: _onSession,
       onScreen: _recorder.screen,
     );
-    // With consent just given, the visit starts now. What came before it is nobody's business.
-    final hasWaited = _phase == _Phase.waiting;
-    final openedAt = hasWaited ? _now() : _launch.openedAt;
     _phase = _Phase.tracking;
     _log('tracking ${about.appId}, visitor ${identity.visitorId}');
+    for (final launch in failed) {
+      _safely(() => tracker.failedLaunch(launch.at, launch.errors));
+    }
     tracker.open(openedAt, cold: true, startMs: _launch.startMs, link: _linkAtLaunch(), referrer: referrer);
     final screen = screens.current;
     if (hasWaited && screen != null) tracker.screen(screen, openedAt);
     final calls = [..._queued];
     _queued.clear();
     for (final call in calls) {
-      _safely(() => call(tracker));
+      _safely(() => call.run(tracker));
     }
     if (_phase != _Phase.tracking) return; // one of the calls was reset(), and the new visitor is not in the sample
     if (_isVisible) {
@@ -227,6 +257,7 @@ class Client with WidgetsBindingObserver {
     }
     if (screen == null) _findFirstScreen();
     _save();
+    _early.forget(); // they are in the outbox now
     unawaited(outbox.flush());
   }
 
@@ -244,8 +275,11 @@ class Client with WidgetsBindingObserver {
   void _findFirstScreen() {
     final at = _now();
     Timer(const Duration(seconds: 1), () {
-      final root = WidgetsBinding.instance.rootElement;
-      if (root != null) _safely(() => screens.findFirst(root, at));
+      final binding = WidgetsBinding.instance;
+      final root = binding.rootElement;
+      // An app that had an error at its start may show something later, after all.
+      if (root == null) return binding.addPostFrameCallback((_) => _findFirstScreen());
+      _safely(() => screens.findFirst(root, at));
     });
   }
 
@@ -268,10 +302,8 @@ class Client with WidgetsBindingObserver {
   }
 
   void captureError(Object error, StackTrace? stack, Map<String, Object?>? props) => _safely(() {
-        final at = _now();
-        final event = {..._copy(props), ...describeError(error, stack)};
-        _do((tracker) => tracker.event(r'$exception', at, event), isCall: true);
-        _save();
+        final own = limitProps(_copy(props), max: 12 * 1024); // the error itself needs room, too
+        _onError(AppError({...own, ...describeError(error, stack)}, _now(), isCall: true));
       });
 
   void reset() {
@@ -290,10 +322,15 @@ class Client with WidgetsBindingObserver {
         if (_consent == granted) return;
         _consent = granted;
         final store = _store;
-        if (store == null) return; // _load() will see it
+        if (store == null) return; // _open() will see it
         if (!granted) return _refuse(store);
-        if (_phase == _Phase.off) _phase = _Phase.waiting;
-        if (_phase == _Phase.waiting) unawaited(_load());
+        unawaited(store.write(Store.consent, '1'));
+        if (_phase == _Phase.off) {
+          _phase = _Phase.waiting;
+          _launch.openedAt = _now(); // the time since it was refused does not count
+        }
+        // With the app out of sight there is no visit to begin. That waits until the person is back.
+        if (_phase == _Phase.waiting && _isVisible) unawaited(_load());
       });
 
   Future<void> flush() async {
@@ -314,6 +351,30 @@ class Client with WidgetsBindingObserver {
   }
 
   // ------------------------------------------------------------------ what happens in the app
+
+  void _onError(AppError error) {
+    _do((tracker) => tracker.error(error), isCall: error.isCall);
+    _save(); // before anything else can go wrong
+    if (_phase != _Phase.starting) return;
+    _launch.hadError();
+    unawaited(_keep(error));
+  }
+
+  /// The app may end before there is a tracker to save [error]. It then waits on the device for the next launch, if it
+  /// may be there at all.
+  Future<void> _keep(AppError error) async {
+    try {
+      await _open();
+      if (_phase != _Phase.starting) return; // now there is a tracker, or there must not be one
+      // Nobody has opened an app that runs in the background, as after a silent push message.
+      if (WidgetsBinding.instance.lifecycleState case AppLifecycleState.hidden || AppLifecycleState.paused) return;
+      final settings = Settings(_options, _project.known);
+      final isAllowed = _consent ?? !settings.requireConsent;
+      if (isAllowed && (error.isCall || settings.captureErrors)) _early.add(error, launchedAt: _launch.startedAt);
+    } catch (problem) {
+      _log('could not keep an error: $problem');
+    }
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) => _safely(() {
@@ -341,7 +402,12 @@ class Client with WidgetsBindingObserver {
       return;
     }
     final link = at - _linkAt < _linkMaxAgeMs ? _link : null;
-    _link = null;
+    if (_phase == _Phase.waiting) {
+      _launch.openedAt = at; // the visit cannot begin before this any more, and the link may be what begins it
+      if (_consent == true) unawaited(_load()); // given while the app was away
+    } else {
+      _link = null;
+    }
     _do((tracker) {
       tracker.open(at, cold: false, link: link);
       _startBeat();
@@ -447,21 +513,39 @@ class Client with WidgetsBindingObserver {
     };
   }
 
+  /// The outbox's way to the server. The project may ask for consent, so nothing about the visitor is sent before its
+  /// settings are known. They are not yet when the app was offline at its first start.
+  Future<Reply> _post(Uint8List body) async {
+    if (!_project.isKnown) {
+      final reply = await _project.ask();
+      if (reply.status != 200) return reply;
+      if (reply.settings case final project?) _apply(project);
+      if (_phase != _Phase.tracking) return reply;
+    }
+    return _api.post(body);
+  }
+
   void _onReply(Reply reply) {
     _log('upload answered with ${reply.status}');
     if (reply.status == 404) return _turnOff('there is no project with this key');
     _save();
+    if (reply.settings case final project?) {
+      _project.update(project);
+      _apply(project);
+    }
+  }
+
+  void _apply(Map<String, Object?> project) {
     final tracker = _tracker;
-    final project = reply.settings;
-    if (project == null || tracker == null) return;
-    _project!.update(project);
+    if (tracker == null) return;
     final wasRecording = tracker.settings.captureSessions;
     final settings = tracker.settings = Settings(_options, project);
-    if (unitOf(tracker.identity.visitorId) >= settings.sampleRate) return _turnOff('not in the sample any more');
     if (settings.requireConsent && _consent != true) {
-      _turnOff('the project now asks for consent');
-      return _wait();
+      _turnOff('the project asks for consent');
+      return _wait(_store!);
     }
+    _project.save();
+    if (unitOf(tracker.identity.visitorId) >= settings.sampleRate) return _turnOff('not in the sample any more');
     if (settings.captureSessions != wasRecording) _onSession(tracker.identity.session.id);
   }
 
@@ -472,17 +556,16 @@ class Client with WidgetsBindingObserver {
     _beat = Timer.periodic(_heartbeat, (_) => unawaited(flush()));
   }
 
-  /// Runs [action] with the tracker, now or as soon as there is one. [isCall]: the app asked for it, so it is kept
-  /// while consent is missing, too. What is captured by itself is not.
+  /// Runs [action] with the tracker, now or as soon as there is one.
   void _do(void Function(Tracker tracker) action, {bool isCall = false}) => _safely(() {
         switch (_phase) {
           case _Phase.tracking:
             action(_tracker!);
           case _Phase.idle:
           case _Phase.starting:
-            if (_queued.length < _maxQueuedCalls) _queued.add(action);
+            if (_queued.length < _maxQueuedCalls) _queued.add((run: action, isCall: isCall));
           case _Phase.waiting:
-            if (isCall && _queued.length < _maxQueuedCalls) _queued.add(action);
+            if (isCall && _queued.length < _maxQueuedCalls) _queued.add((run: action, isCall: true));
           case _Phase.off:
             break;
         }
@@ -500,6 +583,11 @@ class Client with WidgetsBindingObserver {
 
   void _turnOff(String reason) {
     _log('not tracking: $reason');
+    if (_store != null) _early.forget();
+    _stop();
+  }
+
+  void _stop() {
     _phase = _Phase.off;
     _queued.clear();
     _recorder.stop();
@@ -512,19 +600,19 @@ class Client with WidgetsBindingObserver {
   }
 
   /// Consent was refused. Only that stays on the device.
-  void _refuse(Store store, {bool isNews = true}) {
+  void _refuse(Store store) {
     _turnOff('consent was refused');
-    if (!isNews) return;
-    for (final key in const [Store.queue, Store.session, Store.visitor, Store.settings]) {
+    _project.forget();
+    for (final key in const [Store.queue, Store.session, Store.visitor]) {
       unawaited(store.delete(key));
     }
-    unawaited(store.write(Store.consent, '0'));
+    if (store.read(Store.consent) != '0') unawaited(store.write(Store.consent, '0'));
   }
 
   /// What the end of the process does.
   @visibleForTesting
   void kill() {
-    _turnOff('the process has ended');
+    _stop();
     WidgetsBinding.instance.removeObserver(this);
   }
 

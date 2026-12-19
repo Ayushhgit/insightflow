@@ -148,7 +148,7 @@ Under `flutter test` the SDK does nothing, so your tests need no changes.
 | Start time | from the start of the process to the first frame on the screen. Where the system does not tell when the process started, from `InsightFlow.start`. Left out when the app was started in the background |
 | Screens | name, and time spent on each |
 | Taps | position and control, such as `Button "Add to cart"`, also in dialogs and menus. The control is known by its `Key('…')` if it has one, otherwise by its semantics identifier, label, tooltip or text. Three quick taps on one spot count as a rage tap |
-| Errors | message, place and stack of uncaught errors. Handlers you set yourself keep working |
+| Errors | message, place and stack of uncaught errors. Handlers you set yourself keep working. An error in the app's first moments is saved at once, so that the next launch reports it if the app ends before it could be sent |
 | Device | model, system version, screen, language, time zone, memory, processor, light or dark, text size |
 | App | id, version, build number, installer |
 | Pictures | the screen at up to 480 pixels wide, when it changes and at most twice a second, and where it was touched |
@@ -172,8 +172,13 @@ InsightFlowBlock(child: PinPad()),
 Text that a `CustomPainter` draws is not found by `maskAllText`; mask such a widget yourself. Android's `FLAG_SECURE` cannot be
 seen from Dart: put `InsightFlowBlock` around screens that set it.
 
-**Consent.** With `requireConsent: true`, nothing is stored or sent until `setConsent(true)`. `setConsent(false)` stops
-tracking and deletes what is on the device. The choice is remembered.
+**Consent.** With `requireConsent: true`, nothing is stored or sent until `setConsent(true)`, errors included. What you
+call in the meantime is remembered and sent then. If consent took longer than a minute, the visit begins with it.
+`setConsent(false)` stops tracking and deletes what is on the device. The choice is remembered.
+
+You can also require consent in the dashboard. The app hears of that from the server, and sends nothing about the person
+before it has. While it cannot reach the server, it keeps events on the device, and deletes them unsent if the answer is
+that consent is needed. To rule that out too, set the option in the app.
 
 **Store questions.** What the SDK collects, if you use all of it:
 
@@ -196,6 +201,8 @@ you send in `track` and `identify` yourself.
   `InsightFlow.screen()`.
 - On the web and on desktops, time stops while the window does not have the focus.
 - Buttons pressed with a screen reader or the keyboard are not counted as taps: the screen is not touched. What they open is.
+- A Flutter app goes on after an uncaught error, so no error is reported as fatal. Crashes in native code, of the engine or
+  a plugin, are not seen.
 - Pictures are kept out of the way of animations: nothing is captured while a page slides in.
 - Use the SDK with hot reload and hot restart as usual. A hot restart looks like a new start of the app.
 

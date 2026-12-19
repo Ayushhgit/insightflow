@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:ui' show Size;
 
+import 'capture/errors.dart';
 import 'clean.dart';
 import 'identity.dart';
 import 'ids.dart';
@@ -109,6 +110,21 @@ class Tracker {
     });
   }
 
+  /// The app was opened at [at], but ended before the SDK was ready. All that is left of it are its [errors].
+  void failedLaunch(int at, List<AppError> errors) {
+    final events = [
+      for (final error in errors)
+        if (_isWanted(error))
+          if (_allowed(r'$exception', max(at, error.at), error.props) case final event?) event,
+    ];
+    if (events.isEmpty) return; // a visit with nothing in it but its start would only puzzle people
+    open(at, cold: true);
+    for (final event in events) {
+      _keepSession(event.timestamp);
+      _add(event);
+    }
+  }
+
   /// The app left the foreground. Its screen is not left: it goes on when the person comes back.
   void close(int at) {
     if (!_isOpen) return;
@@ -149,13 +165,20 @@ class Tracker {
     _write(name, at, props);
   }
 
+  void error(AppError error) {
+    if (_isWanted(error)) event(r'$exception', error.at, error.props);
+  }
+
+  bool _isWanted(AppError error) => error.isCall || settings.captureErrors;
+
   void identify(String user, int at, Map<String, Object?> traits) {
     identity.identify(user);
     event(r'$identify', at, traits);
   }
 
   /// The person signed out: what follows belongs to somebody else.
-  void reset(int at) {
+  void reset(int noted) {
+    final at = _notBeforeOpening(noted);
     _count(at);
     if (_showing case final showing?) _leave(showing, at);
     identity.reset(at);
@@ -225,30 +248,41 @@ class Tracker {
   // ------------------------------------------------------------------ events
 
   void _write(String name, int at, [Map<String, Object?> props = const {}, String? url, String? referrer]) {
-    if (options.excludeEvents.any((pattern) => _matches(pattern, name))) return;
-    final showing = _showing;
-    InsightFlowEvent? event = InsightFlowEvent(
+    final event = _allowed(name, at, props, url);
+    if (event != null) _add(event, referrer);
+  }
+
+  /// The event as the app lets it go, or null when it must not leave the device.
+  InsightFlowEvent? _allowed(String name, int at, Map<String, Object?> props, [String? url]) {
+    if (options.excludeEvents.any((pattern) => _matches(pattern, name))) return null;
+    final event = InsightFlowEvent(
       shorten(name, 200),
-      url: url ?? showing?.url ?? screenUrl(appId, _screen?.name ?? firstScreen),
+      url: url ?? _showing?.url ?? screenUrl(appId, _screen?.name ?? firstScreen),
       timestamp: at,
       props: {...props},
     );
-    if (options.beforeSend case final beforeSend?) {
-      try {
-        event = beforeSend(event);
-      } catch (_) {
-        // The app's own code failed. Better to keep the event than to lose it.
-      }
-      if (event == null) return;
+    final beforeSend = options.beforeSend;
+    if (beforeSend == null) return event;
+    try {
+      final changed = beforeSend(event);
+      if (changed == null) return null;
+      // Its time stays: the order of the visit depends on it.
+      return InsightFlowEvent(changed.name, url: changed.url, timestamp: at, props: changed.props);
+    } catch (_) {
+      return event; // The app's own code failed. Better to keep the event than to lose it.
     }
+  }
+
+  void _add(InsightFlowEvent event, [String? referrer]) {
+    final showing = _showing;
     final size = window();
     outbox.addEvent(
       sender,
-      at,
+      event.timestamp,
       jsonEncode({
         'u': uuid(),
         'n': event.name,
-        't': at,
+        't': event.timestamp,
         's': identity.session.id,
         if (showing != null) 'p': showing.id,
         if (identity.userId != null) 'i': identity.userId,
@@ -258,7 +292,7 @@ class Tracker {
         'dh': size.height.round(),
         'vh': size.height.round(),
         if (identity.session.number == 1) 'nv': 1,
-        'pr': _limited(event.props),
+        'pr': limitProps(jsonProps(event.props)),
       }),
     );
     onEvent();
@@ -266,10 +300,4 @@ class Tracker {
 
   static bool _matches(Pattern pattern, String name) =>
       pattern is String ? pattern == name : pattern.allMatches(name).isNotEmpty;
-
-  /// The server takes 16 KB of properties per event.
-  static Map<String, Object?> _limited(Map<String, Object?> props) {
-    final safe = jsonProps(props);
-    return jsonEncode(safe).length > 16 * 1024 ? const {'_truncated': true} : safe;
-  }
 }

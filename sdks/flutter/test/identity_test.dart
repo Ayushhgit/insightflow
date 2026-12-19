@@ -37,6 +37,14 @@ void main() {
     expect(identity.touch(_start + 24 * 60 * _minute), isTrue);
   });
 
+  test('a clock that was set back does not make a session endless', () {
+    final identity = Identity(store, now: 0, idleMs: 30 * _minute)..touch(50 * 24 * 60 * _minute);
+    final session = identity.session.id;
+    expect(identity.touch(50 * 24 * 60 * _minute - 5 * _minute), isFalse, reason: 'that may be a queued event');
+    expect(identity.touch(60 * _minute), isTrue);
+    expect(identity.session.id, isNot(session));
+  });
+
   test('the visitor and the session survive a restart of the app', () {
     final before = launch()
       ..touch(_start)

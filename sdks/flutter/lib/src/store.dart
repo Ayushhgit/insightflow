@@ -20,6 +20,7 @@ class Store {
   static const String session = 'insightflow.session';
   static const String queue = 'insightflow.queue';
   static const String settings = 'insightflow.settings';
+  static const String earlyErrors = 'insightflow.early_errors';
   static const String consent = 'insightflow.consent';
 
   final SharedPreferences? _preferences;
@@ -58,6 +59,7 @@ class Store {
   }
 
   Future<void> delete(String key) async {
+    if (read(key) == null) return;
     _values.remove(key);
     try {
       await _preferences?.remove(key);

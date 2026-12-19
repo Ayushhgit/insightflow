@@ -40,6 +40,14 @@ class HomeScreen extends StatelessWidget {
       );
 }
 
+/// A screen with a bug in it.
+class BrokenScreen extends StatelessWidget {
+  const BrokenScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => throw StateError('no theme');
+}
+
 class CartScreen extends StatelessWidget {
   const CartScreen({super.key});
 
@@ -58,6 +66,11 @@ class _World {
   int status = 200;
   bool isOnline = true;
 
+  /// How long the server takes to answer.
+  Duration delay = Duration.zero;
+
+  int get now => tester.binding.clock.now().millisecondsSinceEpoch;
+
   List<Map<String, Object?>> get events => [for (final upload in uploads) ...upload.events];
 
   List<Object?> get names => [for (final event in events) event['n']];
@@ -68,6 +81,7 @@ class _World {
     if (!isOnline) throw http.ClientException('offline');
     requests.add(request);
     uploads.add(Upload(request.bodyBytes));
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
     return http.Response(jsonEncode({'ok': 1, 'accepted': 1, 'config': config}), status);
   }
 
@@ -76,12 +90,12 @@ class _World {
     Client.instance.kill();
     Client.instance = Client(
       httpClient: MockClient(_answer),
-      now: () => tester.binding.clock.now().millisecondsSinceEpoch,
+      now: () => now,
       worksInTests: true,
     );
   }
 
-  Future<void> launch({InsightFlowOptions options = _noPictures, Widget? app}) async {
+  Future<void> launch({InsightFlowOptions options = _noPictures, Widget? app, int secondsUntilShown = 0}) async {
     boot();
     InsightFlow.start(projectId: 'if_test', apiHost: 'https://if.example/', options: options);
     await tester.pumpWidget(
@@ -90,7 +104,17 @@ class _World {
         child: app ?? MaterialApp(navigatorObservers: [InsightFlow.observer], home: const HomeScreen()),
       ),
     );
+    await wait(secondsUntilShown);
     await showFirstFrame();
+  }
+
+  /// A launch that fails in its first build and ends before anything is on the screen.
+  Future<void> launchAndDie({InsightFlowOptions options = _noPictures}) async {
+    boot();
+    InsightFlow.start(projectId: 'if_test', apiHost: 'https://if.example/', options: options);
+    await tester.pumpWidget(InsightFlowApp(key: UniqueKey(), child: const BrokenScreen()));
+    expect(tester.takeException(), isStateError);
+    boot();
   }
 
   /// The engine says when the first frame is on the screen.
@@ -194,6 +218,29 @@ void main() {
     expect((InsightFlow.visitorId, InsightFlow.sessionId), (visitor, session));
   });
 
+  scene('the visit begins when the app was opened, however long the SDK takes to get ready', (it) async {
+    it.delay = const Duration(seconds: 10);
+    final openedAt = it.now;
+    await it.launch();
+    await it.tester.tap(find.text('Cart'));
+    await it.tester.pumpAndSettle();
+    expect(it.events, isEmpty);
+    it.delay = Duration.zero;
+    await it.wait(11);
+    expect(it.names, [r'$app_open', r'$pageview', r'$click', r'$pageleave', r'$pageview']);
+    expect(it.events.first['t'], openedAt);
+    expect(InsightFlow.sessionId, startsWith('${openedAt.toRadixString(36)}-'));
+    expect([for (final event in it.events) event['t']], everyElement(greaterThanOrEqualTo(openedAt)));
+  });
+
+  scene('an app that was started in the background is opened when it is first seen', (it) async {
+    await it.launch(secondsUntilShown: 600);
+    expect(it.names, [r'$app_open', r'$pageview']);
+    expect(it.events.first['pr'], {'cold': true});
+    expect([for (final event in it.events) event['t']], everyElement(it.now));
+    expect(InsightFlow.sessionId, startsWith('${it.now.toRadixString(36)}-'));
+  });
+
   scene('taps, rage taps, screens and time', (it) async {
     await it.launch();
     it.uploads.clear();
@@ -285,6 +332,91 @@ void main() {
     expect(it.events.first['pr'], isNot(containsPair('fatal', true)));
   });
 
+  scene('a launch that ended before the SDK was ready is reported by the next one', (it) async {
+    final openedAt = it.now;
+    await it.launchAndDie();
+    await it.wait(60);
+    await it.launch();
+    expect(it.names, [r'$app_open', r'$exception', r'$app_open', r'$pageview']);
+    expect(it.events[0], allOf(containsPair('t', openedAt), containsPair('pr', {'cold': true})));
+    expect(it.events[1]['t'], inInclusiveRange(openedAt, openedAt + 1000));
+    expect(it.events[1]['pr'], allOf(containsPair('message', 'Bad state: no theme'), containsPair('fatal', false)));
+    expect({for (final event in it.events) event['s']}, {InsightFlow.sessionId}, reason: 'it is the same visit');
+
+    it.uploads.clear();
+    await it.launch();
+    expect(it.names, [r'$app_open', r'$pageview'], reason: 'it is reported once');
+  });
+
+  scene('more than 30 minutes later it was a visit of its own', (it) async {
+    await it.launchAndDie();
+    await it.launchAndDie();
+    await it.wait(31 * 60);
+    await it.launch();
+    expect(it.names, [r'$app_open', r'$exception', r'$app_open', r'$exception', r'$app_open', r'$pageview']);
+    final sessions = [for (final event in it.events) event['s']];
+    expect(sessions.take(4).toSet(), hasLength(1));
+    expect(sessions.skip(4).toSet(), {InsightFlow.sessionId});
+    expect(sessions.first, isNot(InsightFlow.sessionId));
+    expect(it.uploads.last.fields['d'], containsPair('vn', 2));
+  });
+
+  scene('a launch whose errors must not be reported leaves no empty visit', (it) async {
+    for (final options in [
+      const InsightFlowOptions(captureSessions: false, excludeEvents: [r'$exception']),
+      InsightFlowOptions(captureSessions: false, beforeSend: (event) => event.name == r'$exception' ? null : event),
+    ]) {
+      await it.launchAndDie(options: options);
+      await it.wait(31 * 60);
+      await it.launch(options: options);
+      expect(it.names, [r'$app_open', r'$pageview']);
+      it.uploads.clear();
+    }
+
+    it.config = {'capture_errors': false};
+    InsightFlow.track('searched');
+    await it.flush(); // the answer says that errors are not wanted any more
+    await it.launchAndDie();
+    await it.wait(31 * 60);
+    it.uploads.clear();
+    await it.launch();
+    expect(it.names, [r'$app_open', r'$pageview']);
+  });
+
+  scene('an error in the first build is reported once when the app goes on', (it) async {
+    await it.launch(app: const BrokenScreen());
+    expect(it.tester.takeException(), isStateError);
+    await it.flush();
+    expect(it.names.where((name) => name == r'$exception'), hasLength(1));
+    it.uploads.clear();
+    await it.launch();
+    expect(it.names, [r'$app_open', r'$pageview']);
+  });
+
+  scene('an app that fails before it shows anything is reported all the same', (it) async {
+    await it.become(AppLifecycleState.resumed);
+    it.boot();
+    InsightFlow.start(projectId: 'if_test', apiHost: 'https://if.example', options: _noPictures);
+    FlutterError.reportError(FlutterErrorDetails(exception: StateError('no configuration')));
+    expect(it.tester.takeException(), isStateError);
+    await it.wait(1);
+    expect(it.uploads, isEmpty);
+    await it.wait(1);
+    expect(it.names, [r'$app_open', r'$exception']);
+  });
+
+  scene('an error in the background does not make a visit', (it) async {
+    await it.become(AppLifecycleState.paused);
+    it.boot();
+    InsightFlow.start(projectId: 'if_test', apiHost: 'https://if.example', options: _noPictures);
+    InsightFlow.captureError('no network');
+    await it.wait(60);
+    expect(it.uploads, isEmpty);
+    await it.become(AppLifecycleState.resumed);
+    await it.launch();
+    expect(it.names, [r'$app_open', r'$pageview'], reason: 'nor does the next launch make one of it');
+  });
+
   scene('what could not be sent is sent by the next process', (it) async {
     await it.launch();
     it
@@ -334,6 +466,85 @@ void main() {
     InsightFlow.setConsent(true);
     await it.tester.pump();
     expect(it.names, [r'$app_open', r'$pageview']);
+  });
+
+  scene('an app that first starts offline asks the project before it says anything about the person', (it) async {
+    it
+      ..isOnline = false
+      ..config = {'require_consent': true};
+    await it.launch();
+    InsightFlow.track('bought');
+    await it.wait(20);
+    it.isOnline = true;
+    await it.wait(120);
+    expect(it.uploads.single.fields.keys, ['k', 't', 'e']);
+    expect(InsightFlow.visitorId, isNull);
+    expect((await SharedPreferences.getInstance()).getKeys(), isNot(contains('insightflow.queue')));
+  });
+
+  scene('without consent no error is kept on the device', (it) async {
+    const options = InsightFlowOptions(captureSessions: false, requireConsent: true);
+    final preferences = await SharedPreferences.getInstance();
+    await it.launchAndDie(options: options);
+    expect(preferences.getKeys(), isEmpty);
+    await it.launch(options: options);
+    InsightFlow.setConsent(true);
+    await it.tester.pump();
+    expect(it.names, [r'$app_open', r'$pageview']);
+
+    // What the project asks for is known only when the server has answered. Then the error goes.
+    InsightFlow.setConsent(false);
+    await preferences.clear();
+    it
+      ..uploads.clear()
+      ..config = {'require_consent': true};
+    await it.launch(app: const BrokenScreen());
+    expect(it.tester.takeException(), isStateError);
+    await it.wait(5);
+    expect(preferences.getKeys(), isEmpty);
+    InsightFlow.setConsent(true);
+    await it.wait(5);
+    expect(it.names.first, r'$app_open');
+    expect(it.names, isNot(contains(r'$exception')), reason: 'it happened before consent was given');
+  });
+
+  scene('consent given within a minute covers the visit from its start', (it) async {
+    final openedAt = it.now;
+    await it.launch(options: const InsightFlowOptions(captureSessions: false, requireConsent: true));
+    await it.wait(5);
+    final calledAt = it.now;
+    InsightFlow.track('subscribed');
+    await it.wait(10);
+    InsightFlow.setConsent(true);
+    await it.tester.pump();
+    expect(
+      [for (final event in it.events) (event['n'], event['t'])],
+      [(r'$app_open', openedAt), (r'$pageview', openedAt), ('subscribed', calledAt)],
+    );
+  });
+
+  scene('calls that waited hours for consent make one visit', (it) async {
+    await it.launch(options: const InsightFlowOptions(captureSessions: false, requireConsent: true));
+    await it.tester.tap(find.text('Size guide'));
+    InsightFlow.identify('user-42');
+    InsightFlow.track('subscribed');
+    await it.wait(2 * 3600);
+    InsightFlow.setConsent(true);
+    await it.tester.pump();
+    expect(it.names, [r'$app_open', r'$pageview', r'$identify', 'subscribed']);
+    expect([for (final event in it.events) event['t']], everyElement(it.now));
+    expect({for (final event in it.events) event['s']}, {InsightFlow.sessionId});
+  });
+
+  scene('consent that comes while the app is away begins the visit when the person is back', (it) async {
+    await it.launch(options: const InsightFlowOptions(captureSessions: false, requireConsent: true));
+    await it.become(AppLifecycleState.paused);
+    InsightFlow.setConsent(true);
+    await it.wait(600);
+    expect(it.uploads, isEmpty);
+    await it.become(AppLifecycleState.resumed);
+    expect(it.names, [r'$app_open', r'$pageview']);
+    expect([for (final event in it.events) event['t']], everyElement(it.now));
   });
 
   scene('the project can turn things off', (it) async {
