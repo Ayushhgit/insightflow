@@ -26,7 +26,7 @@ if ! command -v xcodegen > /dev/null; then
 fi
 (cd "$here/ios" && xcodegen --quiet) || exit 1
 
-TEST_RUNNER_PICTURES=$out TEST_RUNNER_BUNDLE_ID=$(about CFBundleIdentifier) TEST_RUNNER_IF_KEY=${IF_KEY:-} TEST_RUNNER_IF_HOST=${IF_HOST:-} \
+TEST_RUNNER_PICTURES=$out TEST_RUNNER_BUNDLE_ID=$(about CFBundleIdentifier) TEST_RUNNER_IF_KEY=${IF_KEY:-} TEST_RUNNER_IF_HOST=${IF_HOST:-} TEST_RUNNER_TAPS=${TAPS:-} \
   xcodebuild test -project "$here/ios/Scenario.xcodeproj" -scheme Scenario -destination "id=$device" -derivedDataPath "$work/derived" 2>&1 |
   tee "$out/xcodebuild.log" |
   grep -E "error:|Test Case .*(passed|failed)|Executed|^\*\*"

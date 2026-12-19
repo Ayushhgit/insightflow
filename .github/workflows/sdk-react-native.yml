@@ -128,7 +128,7 @@ jobs:
             -destination "id=$SIMULATOR" -derivedDataPath "$RUNNER_TEMP/derived" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO 2>&1 |
             tee "$RUNNER_TEMP/build.log" | grep -E "error:|\*\* BUILD"
       - name: Play the scenario
-        run: bash e2e/apps/ci-ios.sh "$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator/CornerShop.app" react-native-ios-${{ matrix.app.id }}
+        run: TAPS=one-by-one bash e2e/apps/ci-ios.sh "$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator/CornerShop.app" react-native-ios-${{ matrix.app.id }}
       - name: Check what arrived
         run: |
           npx playwright install chromium

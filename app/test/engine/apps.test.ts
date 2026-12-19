@@ -155,6 +155,18 @@ describe("words for sites and apps", () => {
     expect(osLabel("Windows", { osv: "10.0.19045" }, true)).toBe("Windows 10");
     expect(osLabel("Windows", { osv: "15.0.0" })).toBe("Windows 11");
     expect(osLabel("Mac OS X", { uosv: "10.15.7" })).toBe("macOS");
+    // Identifiers, as iOS gives them to apps and plugins.
+    expect(modelLabel({ mf: "Apple", mdl: "iPhone16,1" })).toBe("iPhone 15 Pro");
+    expect(modelLabel({ mdl: "iPad16,3" })).toBe("iPad Pro 11-inch (M4)");
+    expect(modelLabel({ mdl: "iPhone99,9" })).toBe("iPhone99,9");
+    expect(modelLabel({ mdl: "toString" })).toBe("toString");
+    // What the device says beats the user agent, which WebKit froze at 18.6 or 18.7 with iOS 26.
+    expect(osLabel("iOS", { osv: "26.1", uosv: "18.6" })).toBe("iOS 26.1");
+    expect(osLabel("iOS", { uosv: "18.6" })).toBe("iOS 18.6 or later");
+    expect(osLabel("iOS", { uosv: "18.7" })).toBe("iOS 18.7 or later");
+    expect(osLabel("iOS", { uosv: "18.1" })).toBe("iOS 18.1");
+    expect(osLabel("iOS", { uosv: "26.0" })).toBe("iOS 26.0");
+    expect(osLabel("iOS", null)).toBe("iOS");
   });
 });
 
@@ -162,7 +174,8 @@ describe("install steps", () => {
   const input = { publicKey: "if_abcdefghijklmnopqrstuvwx", origin: "https://insights.example.com", appId: "com.example.shop" };
 
   it("gives every framework steps with the project's own key and server", () => {
-    expect(FRAMEWORKS.map((f) => f.id)).toEqual(["react-native", "flutter", "android", "ios", "web", "other"]);
+    // Native Android and iOS are offered once their SDKs are out.
+    expect(FRAMEWORKS.map((f) => f.id)).toEqual(["react-native", "flutter", "web", "other"]);
     for (const f of FRAMEWORKS) {
       const text = JSON.stringify(f.steps(input));
       expect(text, f.id).toContain(input.publicKey);

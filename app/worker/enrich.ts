@@ -85,7 +85,10 @@ export function parseUA(ua: string): UAInfo {
   const os = OSES.find(([re]) => re.test(ua))?.[1] ?? "Other";
   const device: DeviceType = TABLET_RE.test(ua) ? "tablet" : MOBILE_RE.test(ua) ? "mobile" : "desktop";
   const browserVersion = BROWSER_VERSION[browser]?.exec(ua)?.[1] ?? "";
-  const osVersion = (OS_VERSION[os]?.exec(ua)?.[1] ?? "").replace(/_/g, ".");
+  let osVersion = (OS_VERSION[os]?.exec(ua)?.[1] ?? "").replace(/_/g, ".");
+  // Since iOS 26, WebKit reports a frozen system version (18.6, 18.7). Safari's own version still follows the system's.
+  const safari = os === "iOS" ? /version\/(\d+(?:\.\d+)?)/i.exec(ua)?.[1] : undefined;
+  if (safari && parseInt(safari) > parseInt(osVersion || "0")) osVersion = safari;
   const info = { browser, os, device, bot: BOT_RE.test(ua), browserVersion, osVersion, model: modelOf(ua, os) };
   if (uaCache.size > 2000) uaCache.clear();
   uaCache.set(ua, info);

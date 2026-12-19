@@ -28,7 +28,11 @@ function Group({ title, rows }: { title: string; rows: Row[] }) {
 }
 
 /** "English (India), Hindi" for "en-IN,hi-IN". */
-const languagesLabel = (codes: string | undefined) => (codes ? [...new Set(codes.split(",").map((c) => languageLabel(c.trim())))].join(", ") : null);
+/** "C" and "POSIX" are a system's lack of a language setting, not a language. */
+const languagesLabel = (codes: string | undefined) => {
+  const real = (codes ?? "").split(",").map((c) => c.trim()).filter((c) => c && !/^(c|posix)([._@].*)?$/i.test(c));
+  return real.length ? [...new Set(real.map(languageLabel))].join(", ") : null;
+};
 
 /** Everything known about one visit: what happened, where it came from, and the device it was on. */
 export function VisitorDetails({ s, sessionId, t }: { s: Session; sessionId: string; t: Terms }) {

@@ -8,8 +8,7 @@ The dashboard shows the steps for your project with its key filled in, when you 
 | A website | [the script tag](#script-tag) or [the npm package](#npm) |
 | A React Native app, with or without Expo | [@insightflow/react-native](../sdks/react-native) |
 | A Flutter app | [insightflow for Flutter](../sdks/flutter) |
-| A native Android app | [insightflow-android](../sdks/android) |
-| A native iOS app | [InsightFlow for Swift](../sdks/ios) |
+| A native Android or iOS app | coming soon; until then, [the protocol](app-protocol.md) |
 | Electron, Tauri, Capacitor, Ionic, Cordova, or your own pages in a WebView | [the web tracker](#apps-built-with-web-technology) |
 | Anything else that can send an HTTP request | [the protocol](app-protocol.md), with a [small client to copy](../examples/any-language/insightflow.mjs) |
 
@@ -107,6 +106,11 @@ InsightFlow.init({ /* … */ app: { id: "com.example.shop", version: "2.4.1", st
 **Styles in recordings.** A page opened with `file://` in a plain WebView may not read its own linked stylesheets, so
 recordings of it come out unstyled. Serve the files over `https://` instead (Android: `WebViewAssetLoader`), or put the styles
 into the page. Electron, Tauri, Capacitor and Cordova are fine as they are.
+
+**Phone models and system versions.** Since iOS 26, web views report a frozen iOS version (18.6 or 18.7), and no web view
+names the iPhone model. With the device plugin in your app (`@capacitor/device`, or `cordova-plugin-device`) the tracker reads
+the real version, the model and its maker from it; it never reads the device's name. Without it the dashboard shows
+"iOS 18.6 or later".
 
 [examples/web-app](../examples/web-app) is one small shop built for Electron and for Capacitor.
 
