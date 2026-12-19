@@ -5,7 +5,7 @@ Everything is served by one Worker. With a deployment at `https://insightflow.<y
 
 | Path | What |
 |---|---|
-| `/i` | Tracker uploads (project public key, no login) |
+| `/i` | Uploads from the web tracker and the app SDKs (project public key, no login) |
 | `/tracker.js`, `/recorder.js` | The tracker and the lazily loaded replay recorder (static files) |
 | `/api/*` | Accounts, organizations, projects, saved objects, raw analytics data, AI proxy |
 | everything else | The dashboard (static files, single-page app) |
@@ -21,8 +21,12 @@ There are no report endpoints. The Worker hands out raw session data (`/api/data
 Roles: `owner > admin > member > viewer`. Viewers read; members create reports; admins manage projects and members;
 owners manage the organization.
 
-Channels (derived at ingest): `direct, organic_search, social, referral, paid, email`.
+Channels (derived at ingest): `direct, organic_search, social, referral, paid, email, app_store`.
 Device types: `desktop, tablet, mobile`.
+
+A project tracks a website (`kind: "web"`) or an app (`kind: "app"`). Both use the same routes, records and reports, and the
+same names: in an app, a `pageview` is a screen view, a `path` is `/` and the screen's name, and `browser` is the app's
+version.
 
 ---
 
@@ -72,7 +76,8 @@ Uploads past the quota are acknowledged with `quota: 1` and dropped.
 ## Projects
 
 `GET /api/projects?organization_id=` → `[Project]` (all projects visible to the user when omitted)
-`POST /api/projects` `{organization_id, name, domain}` → `201 Project` (admin+)
+`POST /api/projects` `{organization_id, name, domain, kind?}` → `201 Project` (admin+). `kind` is `web` (default) or `app`, and
+cannot be changed later; for an app, `domain` is its bundle id and may be empty.
 `GET /api/projects/{id}` → `Project`
 `PATCH /api/projects/{id}` `{name?, domain?, settings?: Partial<ProjectSettings>}` → `Project` (admin+)
 `DELETE /api/projects/{id}` → `204` (admin+; the project's Durable Objects erase all of its data)
@@ -82,7 +87,7 @@ Uploads past the quota are acknowledged with `quota: 1` and dropped.
 
 ```
 Project = {
-  id, organization_id, name, domain, public_key, created_at,
+  id, organization_id, name, kind: "web"|"app", domain, public_key, created_at,
   settings: ProjectSettings,
   snippet: string,          // <script> tag to paste
   npm_snippet: string
@@ -92,7 +97,8 @@ ProjectSettings = {
   capture_clicks: bool, capture_scroll: bool, capture_mousemove: bool, capture_errors: bool,
   capture_performance: bool, mask_all_inputs: bool, mask_all_text: bool,
   mask_selectors: [str], block_selectors: [str], allowed_domains: [str],
-  conversion_events: [str], retention_days: int, respect_dnt: bool, require_consent: bool
+  conversion_events: [str], retention_days: int, respect_dnt: bool, require_consent: bool,
+  store_ip: bool            // keep the IP address with each session; city and network are kept either way
 }
 ```
 
@@ -104,12 +110,15 @@ ProjectSettings = {
 
 `FunnelStep = {event: str, path?: str, label?: str}` (`$pageview` + `path` matches a page; `path` supports a `*` suffix wildcard)
 `Widget = {id, type: "metric"|"timeseries"|"breakdown"|"funnel"|"retention"|"events", title, config: object}`
-- metric: `{metric: "visitors"|"sessions"|"pageviews"|"bounce_rate"|"avg_engagement_s"|"conversion_rate"}`
+- metric: `{metric: "visitors"|"sessions"|"pageviews"|"bounce_rate"|"avg_engagement_s"|"conversion_rate"|"crash_free_pct"}`
 - timeseries: `{metric: "visitors"|"sessions"|"pageviews"}`
-- breakdown: `{dimension: "channel"|"device_type"|"browser"|"os"|"country"|"path"}`
+- breakdown: `{dimension: "channel"|"device_type"|"browser"|"os"|"country"|"path"|"city"|"network"|"model"|"os_version"|"language"}`
 - funnel: `{funnel_id}`; retention: `{interval}`; events: `{event?}`
 
 ## Ingestion: `POST /i`
+
+This is the web tracker's side. Apps add `a` (which app) and `d` (which device) to the first line and have events of their own:
+see [app-protocol.md](app-protocol.md), which is also what you need to write a client for anything else.
 
 The body is sent as `text/plain` so browsers send it (including with `navigator.sendBeacon`) without a CORS
 preflight. It has two parts:
@@ -118,6 +127,8 @@ preflight. It has two parts:
 {"k":"if_...","v":"<visitor id>","fs":<first seen ms>,"t":<send time ms>,"tz":"Asia/Kolkata","rs":"<session id>","e":[Event,...]}\n
 <replay frames for session rs: [u32 index][u32 length][payload] ..., big-endian, optional>
 ```
+
+Without replay frames, the JSON may also be spread over several lines.
 
 ```
 Event = { n: name, u: uuid, t: time ms, s: session id, p?: pageview id, url, r?: referrer, i?: user id,
@@ -129,11 +140,13 @@ if the high bit of the index is set, the payload is plain JSON. Limits: 1 MB bod
 props per event. Session ids are `<start time in base 36>-<random>`.
 
 Response: `{ok: 1, accepted, config: TrackerConfig, quota?: 1}`, where `TrackerConfig` is `ProjectSettings` without
-`allowed_domains`, `conversion_events` and `retention_days`. Unknown key → `404`; malformed body → `400`; too large
-→ `413`. Bot user agents, opted-out visitors and pages on hosts outside `allowed_domains` get `accepted: 0`.
+`allowed_domains`, `conversion_events`, `retention_days` and `store_ip`. Unknown key → `404`; malformed body → `400`; too
+large → `413`. Bot user agents, opted-out visitors and pages on hosts outside `allowed_domains` get `accepted: 0`. For apps
+the user agent is not checked, and the bundle id counts as the host.
 
 Reserved event names: `$pageview $pageleave $engagement $click $rageclick $deadclick $mousemove $scroll
-$form_start $form_submit $form_abandon $exception $resource_error $web_vitals $performance $identify $quickback`.
+$form_start $form_submit $form_abandon $exception $resource_error $web_vitals $performance $identify $quickback
+$app_open $app_background`.
 
 ## Raw data (`/api/data/*`, GET, `project_id` required)
 
@@ -164,7 +177,7 @@ methods of `Analysis` in `app/src/engine/analysis.ts` and take:
 | Param | Meaning |
 |---|---|
 | date range | `from`, `to` as `YYYY-MM-DD`, inclusive, UTC. Sessions belong to the range by their start time. |
-| `filters` | `[{"key": K, "op": "eq"|"neq"|"contains", "value": V}]`. Keys: `device_type, browser, os, country, channel, path, referrer_domain, utm_source, utm_medium, utm_campaign`. Filters select whole sessions. |
+| `filters` | `[{"key": K, "op": "eq"|"neq"|"contains", "value": V}]`. Keys: `device_type, browser, os, country, channel, path, referrer_domain, utm_source, utm_medium, utm_campaign, city, network, model, os_version, language`. Filters select whole sessions. |
 | `compare` | include previous-period values (same length, immediately before). |
 
 ### Analytics (`analyticsApi` in `app/src/api/endpoints.ts`, all take the date range and filters)
@@ -173,14 +186,15 @@ methods of `Analysis` in `app/src/engine/analysis.ts` and take:
 ```
 { range:{from,to,prev_from,prev_to}, interval:"hour"|"day",
   metrics:{ visitors, sessions, pageviews, avg_engagement_s, pages_per_session, bounce_rate,
-            returning_pct, conversion_rate }   // each {value: number|null, previous: number|null, change_pct: number|null}
-  timeseries:[{date, visitors, sessions, pageviews}],
+            returning_pct, conversion_rate, crash_free_pct }   // each {value: number|null, previous: number|null, change_pct: number|null}
+  timeseries:[{date, visitors, sessions, pageviews}], previous_timeseries?: [same, for the period before],
   sources:[{channel, visitors, sessions}], devices:[{device_type, visitors}],
+  versions:[{version, visitors}], platforms:[{os, visitors}],      // apps only, else empty
   top_pages:[{path, pageviews, visitors}] }
 ```
 `conversion_rate` uses project `conversion_events` (or event definitions marked conversion); `null` when none.
 
-`/analytics/traffic` → `{channels:[{channel,visitors,sessions,bounce_rate,conversion_rate}], referrers:[{referrer_domain,visitors,sessions}], utm:[{utm_source,utm_medium,utm_campaign,visitors,sessions}], countries:[{country,visitors}], devices:[{device_type,visitors}], browsers:[{browser,visitors}], os:[{os,visitors}], landing_pages:[{path,sessions,bounce_rate}], exit_pages:[{path,exits,exit_rate}]}`
+`/analytics/traffic` → `{channels:[{channel,visitors,sessions,bounce_rate,conversion_rate}], referrers:[{referrer_domain,visitors,sessions}], utm:[{utm_source,utm_medium,utm_campaign,visitors,sessions}], countries:[{country,visitors}], devices:[{device_type,visitors}], browsers:[{browser,visitors}], os:[{os,visitors}], details:{city|network|model|os_version|language: [{value,visitors}]}, landing_pages:[{path,sessions,bounce_rate}], exit_pages:[{path,exits,exit_rate}]}`
 
 `/analytics/pages` → `{pages:[{path,pageviews,visitors,avg_engagement_s,avg_scroll_pct,entries,exits}]}`
 
@@ -198,12 +212,14 @@ methods of `Analysis` in `app/src/engine/analysis.ts` and take:
 `/analytics/events` (no `event`) → `{events:[{event, count, visitors, last_seen, is_custom}]}`
 `/analytics/events?event=NAME` → `{event, total, visitors, timeseries:[{date,count,visitors}], properties:[{key, values:[{value,count}]}], recent:[{timestamp, visitor_id, session_id, path, props}]}`
 
-`/analytics/sessions` (+`page`, `page_size`≤100, `sort`=`start|duration|clicks|errors`, `order`, and session filters `min_duration`, `max_duration`, `visited_path`, `min_clicks`, `has_rage`, `has_dead`, `has_errors`, `event`, `has_replay`, `visitor_id`) →
+`/analytics/sessions` (+`page`, `page_size`≤100, `sort`=`start|duration|clicks|errors`, `order`, and session filters `min_duration`, `max_duration`, `visited_path`, `min_clicks`, `has_rage`, `has_dead`, `has_errors`, `has_crash`, `event`, `has_replay`, `visitor_id`) →
 `{items:[Session], total, page, page_size}`
 ```
 Session = {session_id, visitor_id, user_id, start, end, duration_s, engaged_s, pageviews, events, clicks,
            rage_clicks, dead_clicks, errors, entry_url, exit_url, entry_path, exit_path, country, device_type, browser, os,
-           channel, referrer_domain, has_replay, is_new}
+           channel, referrer_domain, has_replay, is_new,
+           city, geo: VisitorGeo|null, device: VisitorDevice|null,       // app/shared/model.ts
+           app: AppInfo|null, start_ms, crashes}                         // apps
 ```
 `/analytics/sessions/{session_id}?project_id=` → `{session: Session, events:[{uuid,timestamp,event,path,url,props}]}`
 `/analytics/replay/{session_id}?project_id=` → `{session_id, events:[ReplayEvent], chunks:int, start, end}` (sorted by timestamp)
@@ -223,16 +239,21 @@ Session = {session_id, visitor_id, user_id, start, end, duration_s, engaged_s, p
 
 `/analytics/performance` →
 ```
-{ vitals:{lcp,inp,cls,fcp,ttfb}  // each {p75, good_pct, needs_pct, poor_pct, samples}
+{ app: AppHealth | null,         // null for websites
+  vitals:{lcp,inp,cls,fcp,ttfb}  // each {p75, good_pct, needs_pct, poor_pct, samples}
   timeseries:[{date,lcp,inp,cls,fcp,ttfb}], by_page:[{path,lcp,inp,cls,fcp,ttfb,samples}],
   by_device:[{device_type,lcp,inp,cls,samples}], by_browser:[{browser,lcp,inp,cls,samples}],
-  errors:[{message, source, count, sessions, last_seen}], failed_resources:[{url, resource_type, count}],
+  errors:[{message, source, count, crashes, sessions, last_seen}], failed_resources:[{url, resource_type, count}],
   page_load:[{path, avg_load_ms, avg_dom_ready_ms, avg_ttfb_ms, samples}] }
+
+Health = { sessions, visitors, crash_free_pct, errors, start_p50, start_p90 }   // start_*: ms from launch to the first screen
+AppHealth = Health & { crashes, crash_free_users_pct, start_samples, timeseries:[{date, crash_free_pct, start_p50, start_p90}],
+                       by_version:[Health & {value}], by_model:[Health & {value}] }
 ```
 
 ### Heatmaps (`heatmapApi`; date range, `path`, `device_type`=`desktop|tablet|mobile`)
 
-`/heatmaps/pages` → `[{path, clicks, pageviews, has_snapshot}]`
+`/heatmaps/pages` → `[{path, clicks, pageviews, has_snapshot, scrolls}]` (`scrolls`: someone scrolled it; native apps never report that)
 `/heatmaps/clicks` → `{total_clicks, points:[{x, y, doc_w, doc_h, selector, ex, ey, count}], top_elements:[{selector, text, clicks, rage_clicks, dead_clicks, pct}]}`
  — `x,y` page coordinates (px) in the recorded document of width `doc_w`; `ex,ey` ∈[0,1] relative position inside element `selector` (preferred for placement).
 `/heatmaps/scrolls` → `{pageviews, avg_fold_px, avg_doc_height, buckets:[{depth_pct, reached_pct}]}` (depth_pct 0..100 step 5)
@@ -249,7 +270,7 @@ Session = {session_id, visitor_id, user_id, start, end, duration_s, engaged_s, p
   sessions:[{session_id, reason}] }
 ```
 `insights(project_id, from, to)` → `{generated_at, range, insights:[{id, kind, severity:"info"|"warning"|"critical", title, description, metric, current, previous, change_pct, link}]}`
-Insight kinds: `traffic_change, conversion_drop, high_abandonment_page, frustration, device_gap, retention_change, error_spike, slow_page`.
+Insight kinds: `traffic_change, conversion_drop, high_abandonment_page, frustration, device_gap, retention_change, error_spike, slow_page, crashes, slow_start`.
 
 `ask` uses two Worker routes:
 

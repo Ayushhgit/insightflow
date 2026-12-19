@@ -97,6 +97,20 @@ describe("Tracker", () => {
     expect(typeof d.tz).toBe("string");
   });
 
+  it("follows the cursor, and takes no finger for one", async () => {
+    const { events } = setup();
+    const t = tracker();
+    t.init({ projectId: "if_test", apiHost: "https://api.test" });
+    await started(t);
+    const move = (pointerType: string, x: number) => window.dispatchEvent(new PointerEvent("pointermove", { pointerType, clientX: x, clientY: 5 }));
+    move("touch", 40);
+    move("mouse", 80);
+    t.page(); // leaving the page reports what is left
+    await t.flush();
+    const points = events().filter((e) => e.n === "$mousemove").flatMap((e) => e.pr.points);
+    expect(points.map((p: number[]) => p[0])).toEqual([80]);
+  });
+
   it("inside an app, reports screens, opening and leaving instead of a website", async () => {
     const { uploads, events } = setup();
     const t = tracker();
@@ -131,6 +145,7 @@ describe("Tracker", () => {
       return opens().pop().pr;
     };
     expect(await open()).toEqual({ cold: true, start_ms: 420 });
+    expect(events().sort((a, b) => a.t - b.t)[0].n).toBe("$app_open"); // sent after the first screen, but it came before
     expect(await open(performance.timeOrigin - 700)).toEqual({ cold: true, start_ms: 1120 });
     expect(await open(performance.timeOrigin - 3_600_000)).toEqual({ cold: true, start_ms: 420 });
     vi.restoreAllMocks();

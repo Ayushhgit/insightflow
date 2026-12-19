@@ -24,3 +24,4 @@ e2e/playwright-report/
 app/public/tracker.js
 app/public/recorder.js
 e2e/apps/.state.json
+e2e/apps/ios/Scenario.xcodeproj/

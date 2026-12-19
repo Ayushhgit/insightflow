@@ -222,7 +222,7 @@ export class Tracker {
   /** Opening the app is reported once it can be seen, with the time that took, and dated when it happened. */
   private appOpened(cold: boolean): void {
     if (!cold || !this.cfg.capturePerformance) return this.emit("$app_open", { cold });
-    const timestamp = Date.now();
+    const timestamp = Date.now() - 1; // before the first screen
     firstPaint((painted) => {
       const before = performance.timeOrigin - (this.opts.app?.startedAt ?? performance.timeOrigin);
       const start_ms = painted && Math.round(painted + (before > 0 && before < MAX_START_MS ? before : 0));
@@ -424,7 +424,8 @@ export class Tracker {
     this.on(window, "scroll", () => {
       this.lastInput = this.lastScrollAt = Date.now();
     });
-    this.on(window, "mousemove", (e: MouseEvent) => this.onMove(e));
+    // Browsers also send mouse events for a finger.
+    this.on(window, "pointermove", (e: PointerEvent) => e.pointerType !== "touch" && this.onMove(e));
     this.on(window, "click", (e: MouseEvent) => this.onClick(e));
     this.on(document, "selectionchange", () => {
       this.lastSelection = Date.now();

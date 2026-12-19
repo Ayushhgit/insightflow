@@ -4,7 +4,7 @@ import { resolveConfig, type InsightFlowOptions, type Props, type RemoteConfig, 
 import { describeApp, describeDevice, describeMore, installReferrer, timezone, type AppDescription } from "./device";
 import { describeError, watchErrors, type CaughtError } from "./errors";
 import { canMeasureNow, currentRoot, findNavigation, measure, measureNow, pathTo, touchedTag, type Fiber, type NavigationLike, type Rect } from "./fiber";
-import { Identity, type SavedIdentity } from "./identity";
+import { EARLY_MS, Identity, type SavedIdentity } from "./identity";
 import { unit, uuid, viewId } from "./ids";
 import { cleanLink, utmQuery } from "./privacy";
 import { Recorder } from "./replay/recorder";
@@ -50,12 +50,20 @@ interface SavedState {
 
 type Root = { _reactInternals?: Fiber };
 
+/** Something to do once the app is open, and when it was asked for. */
+interface Waiting {
+  at: number;
+  run: (at: number) => void;
+}
+
 const wait = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), ms));
 
 export class Client {
   private o: InsightFlowOptions | null = null;
   private cfg: ResolvedConfig | null = null;
   private storage: Storage | null = null;
+  private storageOpen: Promise<void>;
+  private opensStorage: () => void = () => {};
   private saved: SavedState = {};
   private identity: Identity | null = null;
   private uploader: Uploader | null = null;
@@ -70,7 +78,7 @@ export class Client {
   /** Not tracking in this run: no consent, not in the sample, or an unknown key. */
   private off = false;
   private booting = false;
-  private pending: (() => void)[] = [];
+  private pending: Waiting[] = [];
 
   private view: ScreenView | null = null;
   private activeSince: number | null = null;
@@ -98,6 +106,7 @@ export class Client {
 
   constructor() {
     this.firstFrame = new Promise((r) => (this.frameDrawn = () => r(null)));
+    this.storageOpen = new Promise((r) => (this.opensStorage = r));
   }
 
   // ------------------------------------------------------------------ public
@@ -116,20 +125,17 @@ export class Client {
 
   screen(name: string, props?: Props): void {
     if (typeof name !== "string" || !name) return;
-    const at = Date.now();
-    this.whenOpen(() => this.show(name, JSON.stringify(props ?? null), at, props));
+    this.whenOpen((at) => this.show(name, JSON.stringify(props ?? null), at, props));
   }
 
   track(event: string, props?: Props): void {
     if (typeof event !== "string" || !event.trim()) return;
-    const at = Date.now();
-    this.whenOpen(() => this.emit(event.trim().slice(0, 200), props, at));
+    this.whenOpen((at) => this.emit(event.trim().slice(0, 200), props, at));
   }
 
   identify(userId: string | number, traits?: Props): void {
     if (userId === undefined || userId === null || userId === "") return;
-    const at = Date.now();
-    this.whenOpen(() => {
+    this.whenOpen((at) => {
       this.identity!.identify(String(userId).slice(0, 200));
       this.emit("$identify", traits, at);
     });
@@ -137,18 +143,16 @@ export class Client {
 
   captureError(error: unknown, props?: Props): void {
     const e = describeError(error, false);
-    const at = Date.now();
-    this.whenOpen(() => this.emit("$exception", { ...props, ...e }, at));
+    this.whenOpen((at) => this.emit("$exception", { ...props, ...e }, at));
   }
 
   reset(): void {
-    this.whenOpen(() => {
-      const now = Date.now();
+    this.whenOpen((at) => {
       const v = this.view;
-      this.leaveScreen(now);
-      this.identity!.reset(now);
-      this.identity!.touch(now);
-      this.openVisit(now, v);
+      this.leaveScreen(at);
+      this.identity!.reset(at);
+      this.identity!.touch(at);
+      this.openVisit(at, v);
     });
   }
 
@@ -251,6 +255,7 @@ export class Client {
     try {
       this.storage = await openStorage(this.o!.storage);
       this.saved = { ...(await this.storage.get<SavedState>("state")), ...this.saved };
+      this.opensStorage();
       if (!this.storage.persistent) {
         this.log("no storage found: install @react-native-async-storage/async-storage, or every launch looks like a new visitor", true);
       }
@@ -263,18 +268,23 @@ export class Client {
   /** Starts tracking as soon as nothing speaks against it: at launch, or when consent is given. */
   private async resume(): Promise<void> {
     if (!this.storage || this.ready || this.off || this.booting) return;
-    const consent = this.saved.consent;
-    if (consent === false || (this.o!.requireConsent && !consent)) return this.log("waiting for consent");
+    if (this.needsConsent()) return this.log("waiting for consent");
     this.booting = true;
     try {
       const remote = await this.projectSettings();
       if (!remote) return;
       this.cfg = resolveConfig(this.o!, remote);
-      if (this.cfg.requireConsent && !this.saved.consent) return this.log("waiting for consent");
+      if (this.needsConsent()) return this.log("waiting for consent");
       await this.open();
     } finally {
       this.booting = false;
     }
+  }
+
+  /** Consent was refused, or is required and not there yet. */
+  private needsConsent(): boolean {
+    const required = this.o!.requireConsent || this.saved.config?.value.require_consent;
+    return this.saved.consent === false || (!!required && !this.saved.consent);
   }
 
   /** The project's settings: from the last answer if it is recent, else asked for. Null for an unknown key. */
@@ -347,18 +357,16 @@ export class Client {
   private foreground(): void {
     if (!this.ready || this.activeSince !== null) return;
     const now = Date.now();
-    const cold = !this.opened;
-    this.activeSince = now;
-    const fresh = this.identity!.touch(now);
-    if (cold) {
-      this.opened = true;
-      this.openApp(now);
-    } else if (fresh) {
-      const v = this.view;
-      this.view = null;
-      this.openVisit(now, v);
-    } else {
-      this.appOpened(now, false);
+    if (!this.opened) this.openApp(now);
+    else {
+      this.activeSince = now;
+      if (this.identity!.touch(now)) {
+        const v = this.view;
+        this.view = null;
+        this.openVisit(now, v);
+      } else {
+        this.appOpened(now, false);
+      }
     }
     this.heartbeat ??= setInterval(() => this.guard(() => this.beat()), HEARTBEAT_MS);
     this.record();
@@ -367,16 +375,29 @@ export class Client {
 
   /** The first look at the app in this process. */
   private openApp(now: number): void {
+    this.opened = true;
     const crash = this.saved.crash;
     this.saved.crash = undefined;
-    this.appOpened(now, true);
-    if (crash) this.emit("$exception", { ...crash.error }, crash.at);
+    if (crash) {
+      // Nothing was reported of the start that ended in this error.
+      const at = Math.min(crash.at, now);
+      this.identity!.touch(at);
+      this.emit("$app_open", { cold: true }, at, { url: screenUrl(this.appId, "") });
+      this.emit("$exception", { ...crash.error }, at);
+    }
+    // The app was in use while the SDK got ready, so the visit begins with the first call that had to wait, usually the
+    // first screen. After a long wait, as for consent, it begins now.
     const calls = this.pending;
     this.pending = [];
-    calls.forEach((f) => this.guard(f));
+    const first = calls[0]?.at ?? now;
+    const begin = first < now && now - first < EARLY_MS ? first : now;
+    this.activeSince = begin;
+    this.identity!.touch(begin);
+    this.appOpened(begin, true);
+    for (const c of calls) this.guard(() => c.run(Math.max(c.at, begin)));
     this.searchNavigation();
     setTimeout(() => {
-      if (!this.view && this.opened) this.guard(() => this.show(DEFAULT_SCREEN, "", Date.now()));
+      if (!this.view && this.opened) this.guard(() => this.show(DEFAULT_SCREEN, "", begin));
     }, DEFAULT_SCREEN_MS);
   }
 
@@ -494,9 +515,7 @@ export class Client {
     const route = this.navigation && currentScreen(this.navigation);
     if (!route) return;
     const name = this.o!.screenName ? this.o!.screenName(route) : route.path;
-    if (!name) return;
-    const at = Date.now();
-    this.whenOpen(() => this.show(name, route.key, at));
+    if (name) this.whenOpen((at) => this.show(name, route.key, at));
   }
 
   // ------------------------------------------------------------------ taps
@@ -530,18 +549,23 @@ export class Client {
 
   private uncaught(e: CaughtError): Promise<void> | void {
     if (this.off || this.o!.captureErrors === false || this.cfg?.errors === false) return;
-    const at = Date.now();
-    if (e.fatal && !this.opened) {
-      this.saved.crash = { at, error: e };
-      return this.save();
-    }
-    this.whenOpen(() => {
+    if (e.fatal && !this.opened) return this.keepCrash(e);
+    this.whenOpen((at) => {
       if (e.fatal) this.reportTime(at, 1);
       this.emit("$exception", { ...e }, at);
     });
     if (!e.fatal) return;
     void this.flush();
     return this.save();
+  }
+
+  /** For the next launch to report. An error in the first render comes before even the storage is open. */
+  private async keepCrash(error: CaughtError): Promise<void> {
+    const at = Date.now();
+    await this.storageOpen;
+    if (this.needsConsent()) return;
+    this.saved.crash = { at, error };
+    await this.save();
   }
 
   // ------------------------------------------------------------------ pictures
@@ -572,10 +596,11 @@ export class Client {
 
   // ------------------------------------------------------------------ events
 
-  private whenOpen(f: () => void): void {
-    if (this.opened) return this.guard(f);
+  private whenOpen(run: (at: number) => void): void {
+    const at = Date.now();
+    if (this.opened) return this.guard(() => run(at));
     if (this.off || this.saved.consent === false) return;
-    if (this.pending.length < MAX_PENDING) this.pending.push(f);
+    if (this.pending.length < MAX_PENDING) this.pending.push({ at, run });
   }
 
   private emit(name: string, props?: Props, at = Date.now(), extra?: Partial<WireEvent>): void {
@@ -629,8 +654,7 @@ export class Client {
     if (!r.config) return;
     this.saved.config = { at: Date.now(), value: r.config };
     this.cfg = resolveConfig(this.o!, r.config);
-    const refused = this.cfg.requireConsent && !this.saved.consent;
-    if (refused || (this.identity && unit(this.identity.visitorId) >= this.cfg.sampleRate)) return this.shutdown();
+    if (this.needsConsent() || (this.identity && unit(this.identity.visitorId) >= this.cfg.sampleRate)) return this.shutdown();
     if (this.activeSince !== null) this.record();
   }
 

@@ -120,7 +120,7 @@ export function VisitorDetails({ s, sessionId, t }: { s: Session; sessionId: str
             ["Device", deviceLabel(s.device_type, d)],
             ["Operating system", `${osLabel(s.os, d, !!app)}${d?.api ? ` (API level ${d.api})` : ""}`],
             // In an app the browser field holds the app's version; only web apps run in one.
-            ["Browser", app ? (d?.bv ?? null) : browserLabel(s.browser, d)],
+            [app ? "Web view" : "Browser", app ? (d?.bv ?? null) : browserLabel(s.browser, d)],
             ["Screen", d?.sc ? `${d.sc.replace("x", " × ")}${d.dpr ? ` at ${d.dpr}x` : ""}` : null],
             [app ? "App window" : "Browser window", d?.vp && !(app && d.vp === d.sc) ? d.vp.replace("x", " × ") : null],
             ["Touch screen", d?.tp !== undefined ? (d.tp > 0 ? `Yes (${d.tp} touch points)` : "No") : null],

@@ -1,0 +1,23 @@
+# A UI test that belongs to no app; ../ci-ios.sh turns this into an Xcode project with XcodeGen and runs it.
+name: Scenario
+options:
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  Scenario:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ScenarioTests.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.insightflow.scenario
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+schemes:
+  Scenario:
+    build:
+      targets:
+        Scenario: [test]
+    test:
+      targets: [Scenario]
