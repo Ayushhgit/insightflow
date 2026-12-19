@@ -1,6 +1,6 @@
 // Creates a runnable Corner Shop app from the web pages in this folder, with the tracker of this repository.
-// Usage: node examples/web-app/create.mjs electron|capacitor <folder> --key if_… --host https://…
-// Then: npm start (Electron), or npx cap run android (Capacitor).
+// Usage: node examples/web-app/create.mjs electron|capacitor <folder> --key if_… --host https://… [--platform ios]
+// Then: npm start (Electron), or npx cap run android|ios (Capacitor).
 import { execSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -43,7 +43,8 @@ writeFileSync(
 
 run("npm run build", sdk);
 const tarball = path.join(sdk, execSync("npm pack --silent", { cwd: sdk }).toString().trim().split("\n").pop());
-const shell = kind === "electron" ? "electron" : "@capacitor/core @capacitor/cli @capacitor/app @capacitor/android";
+const platform = arg("platform", "android");
+const shell = kind === "electron" ? "electron" : `@capacitor/core @capacitor/cli @capacitor/app @capacitor/${platform}`;
 run(`npm install --no-audit --no-fund "${tarball}" esbuild ${shell}`);
 rmSync(tarball, { force: true });
 run("npm run build");
@@ -53,6 +54,15 @@ if (kind === "capacitor") {
   // Only for a server without https, such as a development server: its pages then have to be http as well.
   if (host.startsWith("http:")) config.server = { androidScheme: "http", cleartext: true };
   writeFileSync(path.join(target, "capacitor.config.json"), JSON.stringify(config, null, 2));
-  run("npx cap add android");
+  run(`npx cap add ${platform}`);
+  if (platform === "ios" && host.startsWith("http:")) {
+    // iOS, too, refuses plain http unless the app allows it for the machine it runs on.
+    const plist = path.join(target, "ios/App/App/Info.plist");
+    const s = readFileSync(plist, "utf8");
+    if (!s.includes("NSAllowsLocalNetworking")) {
+      const allow = "\t<key>NSAppTransportSecurity</key>\n\t<dict>\n\t\t<key>NSAllowsLocalNetworking</key>\n\t\t<true/>\n\t</dict>\n";
+      writeFileSync(plist, s.replace(/<\/dict>\s*<\/plist>\s*$/, `${allow}</dict>\n</plist>\n`));
+    }
+  }
 }
 console.log(`\nCorner Shop is ready in ${target}`);
