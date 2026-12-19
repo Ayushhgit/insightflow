@@ -387,6 +387,15 @@ describe("ingest", () => {
     for (const ua of [android("Linux; Android 10; K"), "Mozilla/5.0 (Android 14; Mobile; rv:131.0) Gecko/131.0 Firefox/131.0", CHROME]) expect(model(ua)).toBe("");
   });
 
+  it("reads the iOS version from Safari's own version once WebKit froze the system's", () => {
+    const iphone = (os: string, rest: string) => `Mozilla/5.0 (iPhone; CPU iPhone OS ${os} like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${rest}`;
+    expect(parseUA(iphone("18_6", "Version/26.1 Mobile/15E148 Safari/604.1")).osVersion).toBe("26.1");
+    expect(parseUA(iphone("18_1", "Version/18.1 Mobile/15E148 Safari/604.1")).osVersion).toBe("18.1");
+    // Chrome on an iPhone and web views have no version of their own: the frozen one is all there is.
+    expect(parseUA(iphone("18_6", "CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1")).osVersion).toBe("18.6");
+    expect(parseUA(iphone("18_7", "Mobile/15E148")).osVersion).toBe("18.7");
+  });
+
   it("records location, network and device details, and drops the IP when the site asks", async () => {
     const a = await account();
     const p = await project(a.token, a.orgId);
